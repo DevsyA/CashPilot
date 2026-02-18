@@ -1,0 +1,165 @@
+/* App shell layout */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  max-width: 600px;
+  margin: 0 auto;
+  position: relative;
+}
+
+.app-main {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding-bottom: 140px;
+  /* tab bar + dice FAB clearance */
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Tab Bar */
+.tab-bar {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 600px;
+  display: flex;
+  background: rgba(20, 20, 35, 0.95);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 4px 0;
+  padding-bottom: env(safe-area-inset-bottom, 4px);
+  z-index: 100;
+}
+
+.tab-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 4px;
+  background: none;
+  border: none;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: all 0.2s;
+  -webkit-tap-highlight-color: transparent;
+  position: relative;
+}
+
+.tab-item.active {
+  color: var(--accent);
+}
+
+.tab-item.active::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 25%;
+  right: 25%;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 0 0 2px 2px;
+}
+
+.tab-icon {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.tab-label {
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+/* ========================= */
+/*    TABLET (≥ 768px)       */
+/* ========================= */
+
+@media (min-width: 768px) {
+  .app {
+    flex-direction: row;
+    max-width: 100%;
+  }
+
+  .app-main {
+    flex: 1;
+    padding-bottom: 24px;
+    /* no tab bar at bottom in tablet */
+    padding-left: 0;
+  }
+
+  /* Side Navigation */
+  .tab-bar {
+    position: fixed;
+    bottom: auto;
+    top: 0;
+    left: 0;
+    transform: none;
+    width: 80px;
+    max-width: none;
+    height: 100dvh;
+    flex-direction: column;
+    padding: 16px 0;
+    border-top: none;
+    border-right: 1px solid rgba(255, 255, 255, 0.06);
+    gap: 4px;
+  }
+
+  .app-main {
+    margin-left: 80px;
+  }
+
+  .tab-item {
+    padding: 14px 8px;
+  }
+
+  .tab-item.active::before {
+    top: 8px;
+    bottom: 8px;
+    left: 0;
+    right: auto;
+    width: 3px;
+    height: auto;
+    border-radius: 0 3px 3px 0;
+  }
+
+  .tab-icon {
+    font-size: 22px;
+  }
+
+  .tab-label {
+    font-size: 10px;
+  }
+}
+
+/* ========================= */
+/*   TABLET LANDSCAPE (≥1024)*/
+/* ========================= */
+
+@media (min-width: 1024px) {
+  .tab-bar {
+    width: 100px;
+  }
+
+  .app-main {
+    margin-left: 100px;
+  }
+
+  .tab-item {
+    padding: 16px 12px;
+  }
+
+  .tab-icon {
+    font-size: 24px;
+  }
+
+  .tab-label {
+    font-size: 11px;
+  }
+}
