@@ -13,8 +13,8 @@ export default defineConfig({
         name: 'CashPilot',
         short_name: 'CashPilot',
         description: 'Компаньон для игры Cashflow',
-        theme_color: '#101214',
-        background_color: '#101214',
+        theme_color: '#0e1714',
+        background_color: '#0e1714',
         display: 'standalone',
         icons: [
           { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }

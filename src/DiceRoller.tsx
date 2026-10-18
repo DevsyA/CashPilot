@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import { useGame } from './useGame';
 import './DiceRoller.css';
+import { DieIcon } from './icons';
 
 // Dot positions for each face value (1-6) on a 3x3 grid
 const DOT_PATTERNS: Record<number, [number, number][]> = {
@@ -187,15 +188,15 @@ export function DiceRoller() {
     return (
         <>
             {/* FAB button */}
-            <button className={`dice-fab ${open ? 'open' : ''}`} onClick={() => setOpen(!open)}>
-                🎲
+            <button className={`dice-fab ${open ? 'open' : ''}`} onClick={() => setOpen(!open)} aria-label="Кубики" aria-expanded={open}>
+                <DieIcon />
             </button>
 
             {/* Panel */}
             {open && (
                 <div className="dice-panel" style={diceStyle}>
                     <div className="dice-panel-header">
-                        <h3>🎲 Кубики</h3>
+                        <h3>Кубики</h3>
                         <button className="dice-close" onClick={() => setOpen(false)}>✕</button>
                     </div>
 
@@ -207,7 +208,7 @@ export function DiceRoller() {
                                 className={`dice-count-btn ${diceCount === n ? 'active' : ''}`}
                                 onClick={() => { setDiceCount(n); setValues([]); setLuckyMessage(''); setSixStreak(0); }}
                             >
-                                {'🎲'.repeat(n)} ×{n}
+                                {n} {n === 1 ? 'кубик' : 'кубика'}
                             </button>
                         ))}
                     </div>
@@ -245,7 +246,7 @@ export function DiceRoller() {
 
                     {/* Roll button */}
                     <button className={`dice-roll-btn ${rolling || rollLocked ? 'disabled' : ''}`} onClick={roll} disabled={rolling || rollLocked}>
-                        {rolling ? '🎲 Крутится...' : rollLocked ? '⏳ Подождите...' : '🎲 Бросить!'}
+                        {rolling ? 'Крутится…' : rollLocked ? 'Подождите…' : 'Бросить'}
                     </button>
 
                     {/* Active options hint */}

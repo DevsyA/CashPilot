@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
+import { useNav } from '../nav';
 import {
   STOCK_404_NAMES,
   calc404BusinessIncome,
@@ -8,644 +9,524 @@ import {
   can404ExitOuterCircle,
   get404PropertyCounts,
   is404BusinessGroupCompatible,
-  type Business404Asset,
   type Business404Type,
-  type PersonalProperty404Asset,
   type PersonalProperty404Type,
   type Stock404Asset,
   type Stock404Name,
-  type Whim404Asset,
 } from '../types';
 import { generateId } from '../utils';
+import {
+  AddButton, Chips, CountInput, Empty, Field, FieldRow, KeyValues, ListItem, MoneyInput,
+  Notice, ScreenHeader, Segmented, Sheet, TextInput, money, toneOf,
+} from '../ui';
 
-type Tab404 = 'stocks' | 'business' | 'property' | 'whims';
-type Stock404Group = {
-  name: Stock404Name;
-  stocks: Stock404Asset[];
-  quantity: number;
-  value: number;
-  averagePrice: number;
-};
-type Sale404State =
-  | { type: 'stock'; name: Stock404Name; quantityAvailable: number; price: number; quantity: number }
-  | { type: 'business'; asset: Business404Asset; price: number }
+type Category = 'stocks' | 'business' | 'property' | 'whims';
+
+type Editor =
+  | { kind: 'form'; category: Category; id: string | null }
+  | { kind: 'view'; category: Exclude<Category, 'stocks'>; id: string }
+  | { kind: 'stock'; name: Stock404Name }
+  | { kind: 'sale-stock'; name: Stock404Name }
+  | { kind: 'sale-business'; id: string }
+  | { kind: 'dividend'; name: Stock404Name }
+  | { kind: 'convert' }
   | null;
-type Conversion404State = { name: 'TO'; quantityAvailable: number; quantity: number; pricePerShare: number } | null;
-type Dividend404State = { name: Stock404Name; quantityAvailable: number; amountPerShare: number } | null;
 
 const BUSINESS_TYPES: { value: Business404Type; label: string }[] = [
-  { value: 'corruptLarge', label: 'Коррупционный крупный' },
-  { value: 'large', label: 'Крупный' },
-  { value: 'medium', label: 'Средний' },
   { value: 'small', label: 'Мелкий' },
+  { value: 'medium', label: 'Средний' },
+  { value: 'large', label: 'Крупный' },
+  { value: 'corruptLarge', label: 'Коррупционный крупный' },
 ];
-const INNER_CIRCLE_BUSINESS_TYPES = BUSINESS_TYPES.filter(type => type.value !== 'corruptLarge' && type.value !== 'large');
 
 const PROPERTY_TYPES: { value: PersonalProperty404Type; label: string; expense: number; limit: number }[] = [
   { value: 'apartment', label: 'Квартира', expense: 200, limit: 7 },
   { value: 'car', label: 'Автомобиль', expense: 600, limit: 7 },
   { value: 'cottage', label: 'Коттедж', expense: 1000, limit: 1 },
   { value: 'yacht', label: 'Яхта', expense: 1500, limit: 1 },
-  { value: 'plane', label: 'Самолет', expense: 5000, limit: 1 },
+  { value: 'plane', label: 'Самолёт', expense: 5000, limit: 1 },
 ];
 
-function getBusinessTypeLabel(type: Business404Type): string {
-  return BUSINESS_TYPES.find(item => item.value === type)?.label ?? type;
-}
+const ADD_LABEL: Record<Category, string> = {
+  stocks: 'Купить акции',
+  business: 'Открыть бизнес',
+  property: 'Купить имущество',
+  whims: 'Добавить причуду',
+};
 
-function getPropertyTypeLabel(type: PersonalProperty404Type): string {
-  return PROPERTY_TYPES.find(item => item.value === type)?.label ?? type;
-}
+const businessLabel = (type: Business404Type) => BUSINESS_TYPES.find(t => t.value === type)?.label ?? type;
+const propertyMeta = (type: PersonalProperty404Type) => PROPERTY_TYPES.find(t => t.value === type) ?? PROPERTY_TYPES[0];
+const isLarge = (type: Business404Type) => type === 'large' || type === 'corruptLarge';
 
-function getPropertyTypeMeta(type: PersonalProperty404Type) {
-  return PROPERTY_TYPES.find(item => item.value === type) ?? PROPERTY_TYPES[0];
-}
-
-function businessRuleText(type: Business404Type): string {
-  const group = type === 'corruptLarge' || type === 'large' ? 'крупными' : type === 'medium' ? 'средними' : 'мелкими';
-  return `Этот бизнес можно сочетать только с ${group} бизнесами.`;
-}
-
-function buildStockGroups(stocks: Stock404Asset[]): Stock404Group[] {
+function groupStocks(stocks: Stock404Asset[]) {
   return STOCK_404_NAMES.map(name => {
-    const groupStocks = stocks.filter(stock => stock.name === name);
-    const quantity = groupStocks.reduce((sum, stock) => sum + stock.quantity, 0);
-    const value = groupStocks.reduce((sum, stock) => sum + stock.quantity * stock.price, 0);
-    return {
-      name,
-      stocks: groupStocks,
-      quantity,
-      value,
-      averagePrice: quantity > 0 ? Math.round(value / quantity) : 0,
-    };
+    const lots = stocks.filter(s => s.name === name);
+    const quantity = lots.reduce((sum, s) => sum + s.quantity, 0);
+    const value = lots.reduce((sum, s) => sum + s.quantity * s.price, 0);
+    return { name, lots, quantity, value, average: quantity > 0 ? Math.round(value / quantity) : 0 };
   }).filter(group => group.quantity > 0);
 }
 
-function calcStockInvestment(stocks: Stock404Asset[], name: Stock404Name, quantity: number): number {
-  let remaining = Math.max(0, quantity);
+function investedFor(stocks: Stock404Asset[], name: Stock404Name, quantity: number) {
+  let left = quantity;
   let invested = 0;
-  for (const stock of stocks) {
-    if (stock.name !== name || remaining <= 0) continue;
-    const taken = Math.min(stock.quantity, remaining);
-    invested += taken * stock.price;
-    remaining -= taken;
+  for (const s of stocks) {
+    if (s.name !== name || left <= 0) continue;
+    const taken = Math.min(s.quantity, left);
+    invested += taken * s.price;
+    left -= taken;
   }
   return invested;
 }
 
+/** Списывает акции по партиям, начиная со старых. */
+function takeFromLots(stocks: Stock404Asset[], name: Stock404Name, quantity: number) {
+  let left = quantity;
+  return stocks.flatMap(s => {
+    if (s.name !== name || left <= 0) return [s];
+    const taken = Math.min(s.quantity, left);
+    left -= taken;
+    return s.quantity - taken > 0 ? [{ ...s, quantity: s.quantity - taken }] : [];
+  });
+}
+
 export function Assets404Screen() {
   const { session, updateSession, addLogEntry } = useGame();
+  const { intent, consumeIntent } = useNav();
   const confirm = useConfirm();
   const data = session.game404;
-  const [tab, setTab] = useState<Tab404>('stocks');
-  const [sale, setSale] = useState<Sale404State>(null);
-  const [conversion, setConversion] = useState<Conversion404State>(null);
-  const [dividend, setDividend] = useState<Dividend404State>(null);
+  const outerOpen = can404ExitOuterCircle(data);
+  const [category, setCategory] = useState<Category>('stocks');
+  const [editor, setEditor] = useState<Editor>(null);
+
   const [stockForm, setStockForm] = useState<{ name: Stock404Name; quantity: number; price: number }>({ name: 'HGM', quantity: 0, price: 0 });
-  const [editStockId, setEditStockId] = useState<string | null>(null);
-  const [businessForm, setBusinessForm] = useState<{ type: Business404Type; name: string; income: number }>({ type: 'small', name: '', income: 0 });
-  const [editBusinessId, setEditBusinessId] = useState<string | null>(null);
-  const [propertyForm, setPropertyForm] = useState<{ type: PersonalProperty404Type; name: string; cost: number }>({ type: 'apartment', name: '', cost: 0 });
-  const [editPropertyId, setEditPropertyId] = useState<string | null>(null);
+  const [bizForm, setBizForm] = useState<{ type: Business404Type; name: string; income: number }>({ type: 'small', name: '', income: 0 });
+  const [propForm, setPropForm] = useState<{ type: PersonalProperty404Type; name: string; cost: number }>({ type: 'apartment', name: '', cost: 0 });
   const [whimForm, setWhimForm] = useState({ name: '', cost: 0 });
-  const [editWhimId, setEditWhimId] = useState<string | null>(null);
+  const [deal, setDeal] = useState({ quantity: 0, price: 0 });
 
-  const stockValue = data.stocks.reduce((sum, stock) => sum + stock.quantity * stock.price, 0);
-  const businessIncome = calc404BusinessIncome(data.business);
-  const propertyExpenses = calc404PropertyExpenses(data.property);
-  const propertyValue = data.property.reduce((sum, asset) => sum + asset.cost, 0);
-  const whimValue = data.whims.reduce((sum, asset) => sum + asset.cost, 0);
-  const propertyCounts = get404PropertyCounts(data.property);
-  const currentStock = editStockId ? data.stocks.find(stock => stock.id === editStockId) : null;
-  const currentBusiness = editBusinessId ? data.business.find(asset => asset.id === editBusinessId) : null;
-  const currentProperty = editPropertyId ? data.property.find(asset => asset.id === editPropertyId) : null;
-  const currentWhim = editWhimId ? data.whims.find(asset => asset.id === editWhimId) : null;
-  const stockGroups = buildStockGroups(data.stocks);
-  const outerCircleOpen = can404ExitOuterCircle(data);
-  const availableBusinessTypes = outerCircleOpen ? BUSINESS_TYPES : INNER_CIRCLE_BUSINESS_TYPES;
+  const activeCategory: Category = !outerOpen && category === 'whims' ? 'business' : category;
+  const close = () => setEditor(null);
+  const groups = groupStocks(data.stocks);
+  const counts = get404PropertyCounts(data.property);
+
+  const openForm = (cat: Category, id: string | null = null) => {
+    if (cat === 'stocks') {
+      const s = id ? data.stocks.find(x => x.id === id) : null;
+      setStockForm(s ? { name: s.name, quantity: s.quantity, price: s.price } : { name: 'HGM', quantity: 0, price: 0 });
+    } else if (cat === 'business') {
+      const b = id ? data.business.find(x => x.id === id) : null;
+      setBizForm(b ? { type: b.type, name: b.name, income: b.income } : { type: data.business[0]?.type === 'medium' ? 'medium' : 'small', name: '', income: 0 });
+    } else if (cat === 'property') {
+      const p = id ? data.property.find(x => x.id === id) : null;
+      setPropForm(p ? { type: p.type, name: p.name, cost: p.cost } : { type: 'apartment', name: '', cost: 0 });
+    } else {
+      const w = id ? data.whims.find(x => x.id === id) : null;
+      setWhimForm(w ? { name: w.name, cost: w.cost } : { name: '', cost: 0 });
+    }
+    setEditor({ kind: 'form', category: cat, id });
+  };
 
   useEffect(() => {
-    if (!outerCircleOpen && tab === 'whims') {
-      setTab('business');
+    if (intent !== 'add-asset') return;
+    consumeIntent();
+    openForm(activeCategory);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intent]);
+
+  const patch = (fn: (g: typeof data) => Partial<typeof data>) =>
+    updateSession(prev => ({ ...prev, game404: { ...prev.game404, ...fn(prev.game404) } }));
+  const upsert = <T extends { id: string }>(list: T[], item: T, id: string | null) =>
+    id ? list.map(x => x.id === id ? item : x) : [...list, item];
+
+  const notice = (title: string, message: string) => confirm({ title, message, confirmText: 'Понятно', cancelText: 'Закрыть' });
+
+  /* ---------- save ---------- */
+  const save = async () => {
+    if (!editor || editor.kind !== 'form') return;
+    const { category: cat, id } = editor;
+    const newId = id ?? generateId();
+
+    if (cat === 'stocks') {
+      if (stockForm.quantity <= 0) return;
+      patch(g => ({ stocks: upsert(g.stocks, { ...stockForm, id: newId }, id) }));
+      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменена партия' : 'Куплены'} акции «${stockForm.name}»`, details: `${stockForm.quantity} шт × ${money(stockForm.price)}` });
     }
-  }, [outerCircleOpen, tab]);
 
-  useEffect(() => {
-    const isLargeBusiness = businessForm.type === 'corruptLarge' || businessForm.type === 'large';
-    if (!outerCircleOpen && !editBusinessId && isLargeBusiness) {
-      setBusinessForm(prev => ({ ...prev, type: 'medium' }));
-    }
-  }, [businessForm.type, editBusinessId, outerCircleOpen]);
-
-  const saveStock = () => {
-    if (stockForm.quantity <= 0) return;
-    const asset: Stock404Asset = { ...stockForm, id: editStockId ?? generateId() };
-    updateSession(prev => {
-      const stocks = editStockId
-        ? prev.game404.stocks.map(stock => stock.id === editStockId ? asset : stock)
-        : [...prev.game404.stocks, asset];
-      return { ...prev, game404: { ...prev.game404, stocks } };
-    });
-    addLogEntry({
-      type: editStockId ? 'asset_edit' : 'asset_add',
-      message: `${editStockId ? 'Изменена' : 'Добавлена'} акция 404 «${asset.name}»`,
-      details: `${asset.quantity} шт × $${asset.price}`,
-    });
-    setStockForm({ name: 'HGM', quantity: 0, price: 0 });
-    setEditStockId(null);
-  };
-
-  const saveBusiness = async () => {
-    if (!businessForm.name.trim()) return;
-    if (!outerCircleOpen && (businessForm.type === 'corruptLarge' || businessForm.type === 'large')) {
-      await confirm({
-        title: 'Внешний круг закрыт',
-        message: 'Крупные бизнесы доступны после выполнения условий: квартира, машина и $50 000 пассивного дохода.',
-        confirmText: 'Понятно',
-      });
-      return;
-    }
-    if (!is404BusinessGroupCompatible(data.business, businessForm.type, editBusinessId)) {
-      await confirm({
-        title: 'Нельзя смешивать бизнесы',
-        message: 'Крупные бизнесы любого вида нельзя сочетать со средними/мелкими. Средние нельзя сочетать с мелкими.',
-        confirmText: 'Понятно',
-      });
-      return;
-    }
-    const futureSmallCount = data.business.filter(item => item.type === 'small' && item.id !== editBusinessId).length + (businessForm.type === 'small' ? 1 : 0);
-    const requiresQuit = session.income.salary > 0 && (businessForm.type !== 'small' || futureSmallCount > 1);
-    if (requiresQuit) {
-      const quit = await confirm({
-        title: 'Нужно уволиться',
-        message: 'Без увольнения нельзя заводить больше одного мелкого бизнеса, а также нельзя иметь средний или крупный бизнес. Зарплата будет обнулена.',
-        confirmText: 'Уволиться',
-        tone: 'danger',
-      });
-      if (!quit) return;
-      updateSession(prev => ({ ...prev, income: { ...prev.income, salary: 0 } }));
-    }
-    const asset: Business404Asset = { ...businessForm, id: editBusinessId ?? generateId() };
-    updateSession(prev => {
-      const business = editBusinessId
-        ? prev.game404.business.map(item => item.id === editBusinessId ? asset : item)
-        : [...prev.game404.business, asset];
-      return { ...prev, game404: { ...prev.game404, business } };
-    });
-    addLogEntry({
-      type: editBusinessId ? 'asset_edit' : 'asset_add',
-      message: `${editBusinessId ? 'Изменён' : 'Добавлен'} бизнес 404 «${asset.name}»`,
-      details: `${getBusinessTypeLabel(asset.type)}, доход: $${asset.income}`,
-    });
-    setBusinessForm({ type: 'small', name: '', income: 0 });
-    setEditBusinessId(null);
-  };
-
-  const saveProperty = async () => {
-    const meta = getPropertyTypeMeta(propertyForm.type);
-    const currentType = currentProperty?.type;
-    const nextCount = propertyCounts[propertyForm.type] - (currentType === propertyForm.type ? 1 : 0) + 1;
-    if (nextCount > meta.limit) {
-      await confirm({
-        title: 'Лимит имущества',
-        message: `${meta.label}: максимум ${meta.limit}.`,
-        confirmText: 'Понятно',
-      });
-      return;
-    }
-    const asset: PersonalProperty404Asset = {
-      id: editPropertyId ?? generateId(),
-      type: propertyForm.type,
-      name: propertyForm.name.trim() || meta.label,
-      cost: Math.max(0, propertyForm.cost),
-    };
-    updateSession(prev => {
-      const property = editPropertyId
-        ? prev.game404.property.map(item => item.id === editPropertyId ? asset : item)
-        : [...prev.game404.property, asset];
-      return { ...prev, game404: { ...prev.game404, property } };
-    });
-    addLogEntry({
-      type: editPropertyId ? 'asset_edit' : 'asset_add',
-      message: `${editPropertyId ? 'Изменено' : 'Добавлено'} имущество 404 «${asset.name}»`,
-      details: `${meta.label}, стоимость: $${asset.cost.toLocaleString('ru-RU')}`,
-    });
-    setPropertyForm({ type: 'apartment', name: '', cost: 0 });
-    setEditPropertyId(null);
-  };
-
-  const saveWhim = async () => {
-    if (!outerCircleOpen) {
-      await confirm({
-        title: 'Внешний круг закрыт',
-        message: 'Причуды доступны после выполнения условий: квартира, машина и $50 000 пассивного дохода.',
-        confirmText: 'Понятно',
-      });
-      return;
-    }
-    const nextCount = data.whims.length - (editWhimId ? 1 : 0) + 1;
-    if (nextCount > 8) {
-      await confirm({
-        title: 'Лимит причуд',
-        message: 'Причуд может быть максимум 8.',
-        confirmText: 'Понятно',
-      });
-      return;
-    }
-    const asset: Whim404Asset = {
-      id: editWhimId ?? generateId(),
-      name: whimForm.name.trim() || 'Причуда',
-      cost: Math.max(0, whimForm.cost),
-    };
-    updateSession(prev => {
-      const whims = editWhimId
-        ? prev.game404.whims.map(item => item.id === editWhimId ? asset : item)
-        : [...prev.game404.whims, asset];
-      return { ...prev, game404: { ...prev.game404, whims } };
-    });
-    addLogEntry({
-      type: editWhimId ? 'asset_edit' : 'asset_add',
-      message: `${editWhimId ? 'Изменена' : 'Добавлена'} причуда 404 «${asset.name}»`,
-      details: `Стоимость: $${asset.cost.toLocaleString('ru-RU')}`,
-    });
-    setWhimForm({ name: '', cost: 0 });
-    setEditWhimId(null);
-  };
-
-  const removeStock = async (id: string) => {
-    if (!await confirm({ message: 'Удалить акцию?', confirmText: 'Удалить', tone: 'danger' })) return;
-    updateSession(prev => ({
-      ...prev,
-      game404: { ...prev.game404, stocks: prev.game404.stocks.filter(stock => stock.id !== id) },
-    }));
-  };
-
-  const removeBusiness = async (id: string) => {
-    if (!await confirm({ message: 'Удалить бизнес?', confirmText: 'Удалить', tone: 'danger' })) return;
-    updateSession(prev => ({
-      ...prev,
-      game404: { ...prev.game404, business: prev.game404.business.filter(asset => asset.id !== id) },
-    }));
-  };
-
-  const removeProperty = async (id: string) => {
-    if (!await confirm({ message: 'Удалить имущество?', confirmText: 'Удалить', tone: 'danger' })) return;
-    updateSession(prev => ({
-      ...prev,
-      game404: { ...prev.game404, property: prev.game404.property.filter(asset => asset.id !== id) },
-    }));
-  };
-
-  const removeWhim = async (id: string) => {
-    if (!await confirm({ message: 'Удалить причуду?', confirmText: 'Удалить', tone: 'danger' })) return;
-    updateSession(prev => ({
-      ...prev,
-      game404: { ...prev.game404, whims: prev.game404.whims.filter(asset => asset.id !== id) },
-    }));
-  };
-
-  const convertTOtoTP = async () => {
-    if (!conversion) return;
-    const quantity = Math.min(Math.max(0, conversion.quantity), conversion.quantityAvailable);
-    const pricePerShare = Math.max(0, conversion.pricePerShare);
-    if (quantity <= 0) return;
-    const cost = quantity * pricePerShare;
-    updateSession(prev => {
-      let remaining = quantity;
-      const stocks = prev.game404.stocks.flatMap(stock => {
-        if (stock.name !== 'TO' || remaining <= 0) return [stock];
-        const converted = Math.min(stock.quantity, remaining);
-        remaining -= converted;
-        const left = stock.quantity - converted;
-        return left > 0 ? [{ ...stock, quantity: left }] : [];
-      });
-      stocks.push({ id: generateId(), name: 'TP', quantity, price: pricePerShare });
-      return {
-        ...prev,
-        game404: {
-          ...prev.game404,
-          stocks,
-        },
-      };
-    });
-    addLogEntry({
-      type: 'asset_edit',
-      message: 'Cashflow 404: TO конвертирована в TP',
-      details: `${quantity} акций × $${pricePerShare.toLocaleString('ru-RU')} = $${cost.toLocaleString('ru-RU')}`,
-    });
-    setConversion(null);
-  };
-
-  const receiveDividends = () => {
-    if (!dividend) return;
-    const amountPerShare = Math.max(0, dividend.amountPerShare);
-    const total = dividend.quantityAvailable * amountPerShare;
-    addLogEntry({
-      type: 'income',
-      message: `Cashflow 404: получены дивиденды «${dividend.name}»`,
-      details: `${dividend.quantityAvailable} акций × $${amountPerShare.toLocaleString('ru-RU')} = $${total.toLocaleString('ru-RU')}`,
-    });
-    setDividend(null);
-  };
-
-  const getSaleResult = () => {
-    if (!sale) return { gross: 0, invested: 0, profit: 0, title: '' };
-    if (sale.type === 'stock') {
-      const quantity = Math.min(Math.max(0, sale.quantity), sale.quantityAvailable);
-      const gross = quantity * sale.price;
-      const invested = calcStockInvestment(data.stocks, sale.name, quantity);
-      return { gross, invested, profit: gross - invested, title: sale.name };
-    }
-    return { gross: sale.price, invested: 0, profit: sale.price, title: sale.asset.name };
-  };
-
-  const confirmSale = () => {
-    if (!sale) return;
-    const result = getSaleResult();
-    updateSession(prev => {
-      if (sale.type === 'stock') {
-        const quantity = Math.min(Math.max(0, sale.quantity), sale.quantityAvailable);
-        if (quantity <= 0) return prev;
-        let remainingToSell = quantity;
-        const stocks = prev.game404.stocks.flatMap(stock => {
-          if (stock.name !== sale.name || remainingToSell <= 0) return [stock];
-          const sold = Math.min(stock.quantity, remainingToSell);
-          remainingToSell -= sold;
-          const remaining = stock.quantity - sold;
-          return remaining > 0 ? [{ ...stock, quantity: remaining }] : [];
-        });
-        return { ...prev, game404: { ...prev.game404, stocks } };
+    if (cat === 'business') {
+      if (!bizForm.name.trim()) return;
+      if (!outerOpen && isLarge(bizForm.type)) {
+        await notice('Внешний круг закрыт', 'Крупный бизнес откроется, когда будут квартира, машина и $50 000 пассивного дохода.');
+        return;
       }
-      return {
-        ...prev,
-        game404: {
-          ...prev.game404,
-          business: prev.game404.business.filter(asset => asset.id !== sale.asset.id),
-        },
-      };
-    });
-    addLogEntry({
-      type: 'asset_remove',
-      message: `Cashflow 404: продан актив «${result.title}»`,
-      details: `Получено: $${result.gross.toLocaleString('ru-RU')}, выгода: $${result.profit.toLocaleString('ru-RU')}`,
-    });
-    setSale(null);
+      if (!is404BusinessGroupCompatible(data.business, bizForm.type, id)) {
+        await notice('Нельзя смешивать бизнесы', 'Крупные не сочетаются со средними и мелкими, средние — с мелкими.');
+        return;
+      }
+      const futureSmall = data.business.filter(x => x.type === 'small' && x.id !== id).length + (bizForm.type === 'small' ? 1 : 0);
+      if (session.income.salary > 0 && (bizForm.type !== 'small' || futureSmall > 1)) {
+        const quit = await confirm({
+          title: 'Придётся уволиться',
+          message: 'С работой можно держать только один мелкий бизнес. Средний, крупный или второй мелкий — после увольнения: зарплата обнулится.',
+          confirmText: 'Уволиться и открыть',
+          tone: 'danger',
+        });
+        if (!quit) return;
+        updateSession(prev => ({ ...prev, income: { ...prev.income, salary: 0 } }));
+      }
+      patch(g => ({ business: upsert(g.business, { ...bizForm, id: newId }, id) }));
+      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменён' : 'Открыт'} бизнес «${bizForm.name}»`, details: `${businessLabel(bizForm.type)}, доход ${money(bizForm.income)}` });
+    }
+
+    if (cat === 'property') {
+      const meta = propertyMeta(propForm.type);
+      const current = id ? data.property.find(x => x.id === id) : null;
+      const nextCount = counts[propForm.type] - (current?.type === propForm.type ? 1 : 0) + 1;
+      if (nextCount > meta.limit) {
+        await notice('Лимит имущества', `${meta.label}: максимум ${meta.limit}.`);
+        return;
+      }
+      const asset = { id: newId, type: propForm.type, name: propForm.name.trim() || meta.label, cost: propForm.cost };
+      patch(g => ({ property: upsert(g.property, asset, id) }));
+      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменено' : 'Куплено'} имущество «${asset.name}»`, details: `${meta.label}, ${money(asset.cost)}` });
+    }
+
+    if (cat === 'whims') {
+      if (!outerOpen) {
+        await notice('Внешний круг закрыт', 'Причуды доступны после выхода на внешний круг.');
+        return;
+      }
+      if (data.whims.length - (id ? 1 : 0) + 1 > 8) {
+        await notice('Лимит причуд', 'Причуд может быть не больше 8.');
+        return;
+      }
+      const asset = { id: newId, name: whimForm.name.trim() || 'Причуда', cost: whimForm.cost };
+      patch(g => ({ whims: upsert(g.whims, asset, id) }));
+      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменена' : 'Добавлена'} причуда «${asset.name}»`, details: money(asset.cost) });
+    }
+    close();
   };
+
+  const remove = async (cat: Category, id: string) => {
+    if (!await confirm({ title: 'Удалить запись?', message: 'Запись исчезнет без продажи — для ошибочно добавленных.', confirmText: 'Удалить', tone: 'danger' })) return;
+    patch(g => ({ [cat]: (g[cat] as { id: string }[]).filter(x => x.id !== id) }) as Partial<typeof data>);
+    addLogEntry({ type: 'asset_remove', message: 'Удалена запись актива' });
+    close();
+  };
+
+  /* ---------- deals ---------- */
+  const sellStock = (name: Stock404Name) => {
+    const group = groups.find(g => g.name === name);
+    if (!group) return;
+    const qty = Math.min(deal.quantity, group.quantity);
+    if (qty <= 0) return;
+    const gross = qty * deal.price;
+    const invested = investedFor(data.stocks, name, qty);
+    patch(g => ({ stocks: takeFromLots(g.stocks, name, qty) }));
+    addLogEntry({ type: 'asset_remove', message: `Проданы акции «${name}»`, details: `${qty} шт × ${money(deal.price)} = ${money(gross)}, выгода ${money(gross - invested)}` });
+    close();
+  };
+
+  const sellBusiness = (id: string) => {
+    const b = data.business.find(x => x.id === id);
+    if (!b) return;
+    patch(g => ({ business: g.business.filter(x => x.id !== id) }));
+    addLogEntry({ type: 'asset_remove', message: `Продан бизнес «${b.name}»`, details: `Получено ${money(deal.price)}` });
+    close();
+  };
+
+  const receiveDividend = (name: Stock404Name) => {
+    const group = groups.find(g => g.name === name);
+    if (!group) return;
+    addLogEntry({ type: 'income', message: `Дивиденды «${name}»`, details: `${group.quantity} шт × ${money(deal.price)} = ${money(group.quantity * deal.price)}` });
+    close();
+  };
+
+  const convert = () => {
+    const group = groups.find(g => g.name === 'TO');
+    if (!group) return;
+    const qty = Math.min(deal.quantity, group.quantity);
+    if (qty <= 0) return;
+    patch(g => ({ stocks: [...takeFromLots(g.stocks, 'TO', qty), { id: generateId(), name: 'TP', quantity: qty, price: deal.price }] }));
+    addLogEntry({ type: 'asset_edit', message: 'TO конвертированы в TP', details: `${qty} шт × ${money(deal.price)} = ${money(qty * deal.price)}` });
+    close();
+  };
+
+  /* ---------- derived ---------- */
+  const stockValue = data.stocks.reduce((s, x) => s + x.quantity * x.price, 0);
+  const bizIncome = calc404BusinessIncome(data.business);
+  const propExpenses = calc404PropertyExpenses(data.property);
+  const whimValue = data.whims.reduce((s, x) => s + x.cost, 0);
+
+  const businessOptions = BUSINESS_TYPES.map(t => ({
+    value: t.value,
+    label: t.label,
+    disabled: !outerOpen && isLarge(t.value),
+    hint: !outerOpen && isLarge(t.value) ? 'Откроется на внешнем круге' : undefined,
+  }));
 
   return (
-    <div className="screen">
-      <div className="screen-header">
-        <h1>💎 Активы 404</h1>
+    <div className="screen screen-assets">
+      <ScreenHeader title="Активы" subtitle={<>Доход бизнеса <b className="t-pos">{money(bizIncome)}</b>, содержание имущества <b className="t-neg">{money(propExpenses)}</b></>} />
+
+      <Segmented
+        value={activeCategory}
+        onChange={setCategory}
+        options={[
+          { value: 'stocks' as Category, label: 'Акции', count: groups.length },
+          { value: 'business' as Category, label: 'Бизнес', count: data.business.length },
+          { value: 'property' as Category, label: 'Имущество', count: data.property.length },
+          ...(outerOpen ? [{ value: 'whims' as Category, label: 'Причуды', count: data.whims.length }] : []),
+        ]}
+      />
+
+      {activeCategory === 'stocks' && <div className="cat-summary"><div><span>Стоимость акций</span><strong>{money(stockValue)}</strong></div></div>}
+      {activeCategory === 'business' && (
+        <div className="cat-summary">
+          <div><span>Доход в месяц</span><strong className="t-pos">{money(bizIncome)}</strong></div>
+          <div><span>Зарплата</span><strong>{data.business.some(b => b.type !== 'small') || data.business.filter(b => b.type === 'small').length > 1 ? 'уволены' : money(session.income.salary)}</strong></div>
+        </div>
+      )}
+      {activeCategory === 'property' && (
+        <div className="property-slots">
+          {PROPERTY_TYPES.map(t => (
+            <div key={t.value} className={counts[t.value] > 0 ? 'is-owned' : ''}>
+              <span>{t.label}</span>
+              <strong>{counts[t.value]}<small>/{t.limit}</small></strong>
+            </div>
+          ))}
+        </div>
+      )}
+      {activeCategory === 'whims' && (
+        <div className="cat-summary">
+          <div><span>Причуд</span><strong>{data.whims.length}<small> из 8</small></strong></div>
+          <div><span>Потрачено</span><strong>{money(whimValue)}</strong></div>
+        </div>
+      )}
+
+      <AddButton onClick={() => openForm(activeCategory)}>{ADD_LABEL[activeCategory]}</AddButton>
+
+      <div className="list">
+        {activeCategory === 'stocks' && (groups.length === 0
+          ? <Empty title="Акций нет" text="Покупки одной компании по разным ценам собираются в одну позицию." />
+          : groups.map(g => (
+            <ListItem key={g.name} title={g.name} meta={`${g.quantity.toLocaleString('ru-RU')} шт, средняя ${money(g.average)}`}
+              value={money(g.value)} sub={`${g.lots.length} ${g.lots.length === 1 ? 'партия' : 'партии'}`}
+              onClick={() => setEditor({ kind: 'stock', name: g.name })} />
+          )))}
+        {activeCategory === 'business' && (data.business.length === 0
+          ? <Empty title="Бизнеса нет" text={outerOpen ? 'Крупные и средние бизнесы не сочетаются с мелкими.' : 'Пока доступны мелкий и средний бизнес.'} />
+          : data.business.map(b => (
+            <ListItem key={b.id} title={b.name} meta={businessLabel(b.type)} value={`${money(b.income)}/мес`} valueTone={toneOf(b.income)}
+              onClick={() => setEditor({ kind: 'view', category: 'business', id: b.id })} />
+          )))}
+        {activeCategory === 'property' && (data.property.length === 0
+          ? <Empty title="Имущества нет" text="Квартира отменяет аренду жилья, машина — проезд." />
+          : data.property.map(p => {
+            const meta = propertyMeta(p.type);
+            return (
+              <ListItem key={p.id} title={p.name} meta={meta.label} value={money(p.cost)} sub={`−${money(meta.expense)}/мес`}
+                onClick={() => setEditor({ kind: 'view', category: 'property', id: p.id })} />
+            );
+          }))}
+        {activeCategory === 'whims' && (data.whims.length === 0
+          ? <Empty title="Причуд нет" text="Для победы нужно три причуды." />
+          : data.whims.map(w => (
+            <ListItem key={w.id} title={w.name} value={money(w.cost)} onClick={() => setEditor({ kind: 'view', category: 'whims', id: w.id })} />
+          )))}
       </div>
 
-      <div className="summary-grid">
-        <div className="summary-card"><div className="summary-label">Акции</div><div className="summary-value">${stockValue.toLocaleString('ru-RU')}</div></div>
-        <div className="summary-card"><div className="summary-label">Бизнес CF</div><div className="summary-value positive-text">${businessIncome.toLocaleString('ru-RU')}</div></div>
-        <div className="summary-card"><div className="summary-label">Имущество</div><div className="summary-value">${propertyValue.toLocaleString('ru-RU')}</div></div>
-        {outerCircleOpen && <div className="summary-card"><div className="summary-label">Причуды</div><div className="summary-value">${whimValue.toLocaleString('ru-RU')}</div></div>}
-        <div className="summary-card negative"><div className="summary-label">Расходы имущества</div><div className="summary-value">${propertyExpenses.toLocaleString('ru-RU')}</div></div>
-        {tab === 'property' && PROPERTY_TYPES.map(type => (
-          <div key={type.value} className="summary-card">
-            <div className="summary-label">{type.label}</div>
-            <div className="summary-value">{propertyCounts[type.value]} / {type.limit}</div>
-          </div>
-        ))}
-      </div>
-
-      <div className="asset-tabs asset-tabs-wrap">
-        <button className={`asset-tab ${tab === 'stocks' ? 'active' : ''}`} onClick={() => setTab('stocks')}>📈 Акции ({data.stocks.length})</button>
-        <button className={`asset-tab ${tab === 'business' ? 'active' : ''}`} onClick={() => setTab('business')}>🏢 Бизнес ({data.business.length})</button>
-        <button className={`asset-tab ${tab === 'property' ? 'active' : ''}`} onClick={() => setTab('property')}>🏠 Имущество ({data.property.length})</button>
-        {outerCircleOpen && <button className={`asset-tab ${tab === 'whims' ? 'active' : ''}`} onClick={() => setTab('whims')}>✨ Причуды ({data.whims.length})</button>}
-      </div>
-
-      {tab === 'stocks' && (
-        <>
-          <div className="card form-card asset-form">
-            <h3>{editStockId ? 'Редактировать' : '+ Добавить'} акции</h3>
-            <div className="form-group">
-              <label>Название</label>
-              <select value={stockForm.name} onChange={event => setStockForm({ ...stockForm, name: event.target.value as Stock404Name })}>
-                {STOCK_404_NAMES.map(name => <option key={name} value={name}>{name}</option>)}
-              </select>
-              <div className="template-chips">
-                {STOCK_404_NAMES.map(name => <button key={name} type="button" className="template-chip" onClick={() => setStockForm({ ...stockForm, name })}>{name}</button>)}
-              </div>
-            </div>
-            <div className="form-group"><label>Количество</label><input type="number" value={stockForm.quantity || ''} onChange={event => setStockForm({ ...stockForm, quantity: Number(event.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-            <div className="form-group"><label>Цена</label><input type="number" value={stockForm.price || ''} onChange={event => setStockForm({ ...stockForm, price: Number(event.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-            <div className="form-actions">
-              <button className="btn btn-accent" onClick={saveStock}>{editStockId ? 'Сохранить' : 'Добавить'}</button>
-              {editStockId && <button className="btn" onClick={() => { setEditStockId(null); setStockForm({ name: 'HGM', quantity: 0, price: 0 }); }}>Отмена</button>}
-            </div>
-            {currentStock && <div className="auto-hint">Редактируется: {currentStock.name}</div>}
-          </div>
-
-          <div className="items-list asset-items-grid">
-            {stockGroups.length === 0 && <div className="empty-state"><div className="empty-icon">📈</div><p>Акций пока нет</p></div>}
-            {stockGroups.map(group => (
-              <div key={group.name} className="item-card asset-group-card stock-group-card">
-                <div className="item-header">
-                  <span className="item-name">{group.name}</span>
-                  <div className="item-actions">
-                    {group.name === 'TO' && <button className="btn btn-sm" onClick={() => setConversion({ name: 'TO', quantityAvailable: group.quantity, quantity: group.quantity, pricePerShare: 200 })}>TO → TP</button>}
-                    <button className="btn btn-sm" onClick={() => setDividend({ name: group.name, quantityAvailable: group.quantity, amountPerShare: 0 })}>Получить дивиденды</button>
-                    <button className="btn btn-sm" onClick={() => setSale({ type: 'stock', name: group.name, quantityAvailable: group.quantity, price: group.averagePrice, quantity: group.quantity })}>Продажа</button>
-                  </div>
-                </div>
-                <div className="item-details"><span>Всего акций</span><strong>{group.quantity.toLocaleString('ru-RU')} шт</strong></div>
-                <div className="item-details"><span>Средняя цена</span><strong>${group.averagePrice.toLocaleString('ru-RU')}</strong></div>
-                <div className="item-details"><span>Стоимость</span><strong>${group.value.toLocaleString('ru-RU')}</strong></div>
-                <div className="stock-lot-list">
-                  {group.stocks.map(stock => (
-                    <div key={stock.id} className="stock-lot-row" onClick={() => { setStockForm({ name: stock.name, quantity: stock.quantity, price: stock.price }); setEditStockId(stock.id); }}>
-                      <span>Партия</span>
-                      <strong>{stock.quantity.toLocaleString('ru-RU')} шт × ${stock.price.toLocaleString('ru-RU')}</strong>
-                      <button className="btn-delete-sm" onClick={event => { event.stopPropagation(); removeStock(stock.id); }}>🗑️</button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {tab === 'business' && (
-        <>
-          <div className="card form-card asset-form">
-            <h3>{editBusinessId ? 'Редактировать' : '+ Добавить'} бизнес</h3>
-            <div className="form-group">
-              <label>Тип</label>
-              <select value={businessForm.type} onChange={event => setBusinessForm({ ...businessForm, type: event.target.value as Business404Type })}>
-                {availableBusinessTypes.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}
-              </select>
-              <div className="auto-hint">{businessRuleText(businessForm.type)}</div>
-              {!outerCircleOpen && <div className="auto-hint">Крупные бизнесы откроются на внешнем круге.</div>}
-            </div>
-            <div className="form-group"><label>Название</label><input value={businessForm.name} onChange={event => setBusinessForm({ ...businessForm, name: event.target.value })} placeholder="Название бизнеса" /></div>
-            <div className="form-group"><label>Доход</label><input type="number" value={businessForm.income || ''} onChange={event => setBusinessForm({ ...businessForm, income: Number(event.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-            <div className="form-actions">
-              <button className="btn btn-accent" onClick={saveBusiness}>{editBusinessId ? 'Сохранить' : 'Добавить'}</button>
-              {editBusinessId && <button className="btn" onClick={() => { setEditBusinessId(null); setBusinessForm({ type: 'small', name: '', income: 0 }); }}>Отмена</button>}
-            </div>
-            {currentBusiness && <div className="auto-hint">Редактируется: {currentBusiness.name}</div>}
-          </div>
-          <div className="items-list">
-            {data.business.length === 0 && <div className="empty-state"><div className="empty-icon">🏢</div><p>Бизнесов пока нет</p></div>}
-            {data.business.map(asset => (
-              <div key={asset.id} className="item-card" onClick={() => { setBusinessForm({ type: asset.type, name: asset.name, income: asset.income }); setEditBusinessId(asset.id); }}>
-                <div className="item-header">
-                  <span className="item-name">{getBusinessTypeLabel(asset.type)}: {asset.name}</span>
-                  <div className="item-actions">
-                    <button className="btn btn-sm" onClick={event => { event.stopPropagation(); setSale({ type: 'business', asset, price: 0 }); }}>Продажа</button>
-                    <button className="btn-delete-sm" onClick={event => { event.stopPropagation(); removeBusiness(asset.id); }}>🗑️</button>
-                  </div>
-                </div>
-                <div className="item-details"><span>Доход</span><strong className={asset.income >= 0 ? 'positive-text' : 'negative-text'}>${asset.income.toLocaleString('ru-RU')}/мес</strong></div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {tab === 'property' && (
-        <>
-          <div className="card form-card asset-form">
-            <h3>{editPropertyId ? 'Редактировать' : '+ Добавить'} имущество</h3>
-            <div className="form-group">
-              <label>Тип</label>
-              <select value={propertyForm.type} onChange={event => setPropertyForm({ ...propertyForm, type: event.target.value as PersonalProperty404Type })}>
-                {PROPERTY_TYPES.map(type => <option key={type.value} value={type.value}>{type.label}</option>)}
-              </select>
-              <div className="auto-hint">Лимит: {getPropertyTypeMeta(propertyForm.type).limit}. Расход: ${getPropertyTypeMeta(propertyForm.type).expense.toLocaleString('ru-RU')}/мес.</div>
-            </div>
-            <div className="form-group"><label>Название</label><input value={propertyForm.name} onChange={event => setPropertyForm({ ...propertyForm, name: event.target.value })} placeholder={getPropertyTypeLabel(propertyForm.type)} /></div>
-            <div className="form-group"><label>Стоимость</label><input type="number" value={propertyForm.cost || ''} onChange={event => setPropertyForm({ ...propertyForm, cost: Number(event.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-            <div className="form-actions">
-              <button className="btn btn-accent" onClick={saveProperty}>{editPropertyId ? 'Сохранить' : 'Добавить'}</button>
-              {editPropertyId && <button className="btn" onClick={() => { setEditPropertyId(null); setPropertyForm({ type: 'apartment', name: '', cost: 0 }); }}>Отмена</button>}
-            </div>
-            {currentProperty && <div className="auto-hint">Редактируется: {currentProperty.name}</div>}
-          </div>
-
-          <div className="items-list asset-items-grid">
-            {data.property.length === 0 && <div className="empty-state"><div className="empty-icon">🏠</div><p>Имущества пока нет</p></div>}
-            {data.property.map(asset => {
-              const meta = getPropertyTypeMeta(asset.type);
-              return (
-                <div key={asset.id} className="item-card" onClick={() => { setPropertyForm({ type: asset.type, name: asset.name, cost: asset.cost }); setEditPropertyId(asset.id); }}>
-                  <div className="item-header">
-                    <span className="item-name">{meta.label}: {asset.name}</span>
-                    <button className="btn-delete-sm" onClick={event => { event.stopPropagation(); removeProperty(asset.id); }}>🗑️</button>
-                  </div>
-                  <div className="item-details"><span>Стоимость</span><strong>${asset.cost.toLocaleString('ru-RU')}</strong></div>
-                  <div className="item-details"><span>Фиксированный расход</span><strong className="negative-text">${meta.expense.toLocaleString('ru-RU')}/мес</strong></div>
-                </div>
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      {tab === 'whims' && (
-        <>
-          <div className="card form-card asset-form">
-            <h3>{editWhimId ? 'Редактировать' : '+ Добавить'} причуду</h3>
-            <div className="auto-field">
-              <span className="auto-label">Лимит</span>
-              <span className="auto-value">{data.whims.length} / 8</span>
-            </div>
-            <div className="form-group"><label>Название</label><input value={whimForm.name} onChange={event => setWhimForm({ ...whimForm, name: event.target.value })} placeholder="Название причуды" /></div>
-            <div className="form-group"><label>Стоимость</label><input type="number" value={whimForm.cost || ''} onChange={event => setWhimForm({ ...whimForm, cost: Number(event.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-            <div className="form-actions">
-              <button className="btn btn-accent" onClick={saveWhim}>{editWhimId ? 'Сохранить' : 'Добавить'}</button>
-              {editWhimId && <button className="btn" onClick={() => { setEditWhimId(null); setWhimForm({ name: '', cost: 0 }); }}>Отмена</button>}
-            </div>
-            {currentWhim && <div className="auto-hint">Редактируется: {currentWhim.name}</div>}
-          </div>
-
-          <div className="items-list asset-items-grid">
-            {data.whims.length === 0 && <div className="empty-state"><div className="empty-icon">✨</div><p>Причуд пока нет</p></div>}
-            {data.whims.map(asset => (
-              <div key={asset.id} className="item-card" onClick={() => { setWhimForm({ name: asset.name, cost: asset.cost }); setEditWhimId(asset.id); }}>
-                <div className="item-header">
-                  <span className="item-name">{asset.name}</span>
-                  <button className="btn-delete-sm" onClick={event => { event.stopPropagation(); removeWhim(asset.id); }}>🗑️</button>
-                </div>
-                <div className="item-details"><span>Стоимость</span><strong>${asset.cost.toLocaleString('ru-RU')}</strong></div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
-      {conversion && (() => {
-        const quantity = Math.min(Math.max(0, conversion.quantity), conversion.quantityAvailable);
-        const total = quantity * Math.max(0, conversion.pricePerShare);
+      {/* ---------- stock position ---------- */}
+      {editor?.kind === 'stock' && (() => {
+        const g = groups.find(x => x.name === editor.name);
+        if (!g) return null;
         return (
-          <div className="confirm-dialog-backdrop" onClick={() => setConversion(null)} role="presentation">
-            <div className="confirm-dialog sale-dialog" role="dialog" aria-modal="true" onClick={event => event.stopPropagation()}>
-              <h2 className="confirm-dialog-title">Конвертация TO → TP</h2>
-              <p className="confirm-dialog-message">{conversion.quantityAvailable.toLocaleString('ru-RU')} акций TO доступно</p>
-              <div className="form-group"><label>Количество</label><input type="number" value={conversion.quantity || ''} onChange={event => setConversion({ ...conversion, quantity: Number(event.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-              <div className="form-group"><label>Стоимость за 1 шт.</label><input type="number" value={conversion.pricePerShare || ''} onChange={event => setConversion({ ...conversion, pricePerShare: Number(event.target.value) || 0 })} placeholder="200" inputMode="numeric" /></div>
-              <div className="form-total">Итого: <strong>${total.toLocaleString('ru-RU')}</strong></div>
-              <div className="confirm-dialog-actions">
-                <button className="btn" onClick={() => setConversion(null)}>Отмена</button>
-                <button className="btn btn-accent" onClick={convertTOtoTP}>Конвертировать</button>
-              </div>
-            </div>
-          </div>
+          <Sheet
+            title={g.name}
+            subtitle={`${g.quantity.toLocaleString('ru-RU')} шт на ${money(g.value)}`}
+            onClose={close}
+            footer={<>
+              {g.name === 'TO' && <button type="button" className="btn" onClick={() => { setDeal({ quantity: g.quantity, price: 200 }); setEditor({ kind: 'convert' }); }}>В TP</button>}
+              <button type="button" className="btn" onClick={() => { setDeal({ quantity: g.quantity, price: 0 }); setEditor({ kind: 'dividend', name: g.name }); }}>Дивиденды</button>
+              <button type="button" className="btn btn-accent" onClick={() => { setDeal({ quantity: g.quantity, price: g.average }); setEditor({ kind: 'sale-stock', name: g.name }); }}>Продать</button>
+            </>}
+          >
+            <KeyValues rows={[
+              { label: 'Средняя цена', value: money(g.average) },
+              { label: 'Стоимость', value: money(g.value), strong: true },
+            ]} />
+            <h3 className="subhead">Партии</h3>
+            <ul className="lot-list">
+              {g.lots.map(lot => (
+                <li key={lot.id}>
+                  <button type="button" onClick={() => openForm('stocks', lot.id)}>
+                    {lot.quantity.toLocaleString('ru-RU')} шт × {money(lot.price)}
+                  </button>
+                  <button type="button" className="icon-btn icon-btn-danger" onClick={() => remove('stocks', lot.id)} aria-label="Удалить партию">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" /></svg>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Sheet>
         );
       })()}
 
-      {dividend && (() => {
-        const amountPerShare = Math.max(0, dividend.amountPerShare);
-        const total = dividend.quantityAvailable * amountPerShare;
+      {/* ---------- other view ---------- */}
+      {editor?.kind === 'view' && (() => {
+        const { category: cat, id } = editor;
+        let title = '';
+        let rows: { label: string; value: string; tone?: 'pos' | 'neg'; strong?: boolean }[] = [];
+        if (cat === 'business') {
+          const b = data.business.find(x => x.id === id); if (!b) return null;
+          title = b.name;
+          rows = [{ label: 'Тип', value: businessLabel(b.type) }, { label: 'Доход в месяц', value: money(b.income), tone: toneOf(b.income), strong: true }];
+        } else if (cat === 'property') {
+          const p = data.property.find(x => x.id === id); if (!p) return null;
+          const meta = propertyMeta(p.type);
+          title = p.name;
+          rows = [{ label: 'Тип', value: meta.label }, { label: 'Стоимость', value: money(p.cost) }, { label: 'Содержание в месяц', value: money(meta.expense), tone: 'neg', strong: true }];
+        } else {
+          const w = data.whims.find(x => x.id === id); if (!w) return null;
+          title = w.name;
+          rows = [{ label: 'Стоимость', value: money(w.cost), strong: true }];
+        }
         return (
-          <div className="confirm-dialog-backdrop" onClick={() => setDividend(null)} role="presentation">
-            <div className="confirm-dialog sale-dialog" role="dialog" aria-modal="true" onClick={event => event.stopPropagation()}>
-              <h2 className="confirm-dialog-title">Получить дивиденды</h2>
-              <p className="confirm-dialog-message">{dividend.name}: {dividend.quantityAvailable.toLocaleString('ru-RU')} акций</p>
-              <div className="form-group"><label>Сколько денег за 1 шт.</label><input type="number" value={dividend.amountPerShare || ''} onChange={event => setDividend({ ...dividend, amountPerShare: Number(event.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-              <div className="form-total">Итого: <strong>${total.toLocaleString('ru-RU')}</strong></div>
-              <div className="confirm-dialog-actions">
-                <button className="btn" onClick={() => setDividend(null)}>Отмена</button>
-                <button className="btn btn-accent" onClick={receiveDividends}>Получить</button>
-              </div>
-            </div>
-          </div>
+          <Sheet
+            title={title}
+            onClose={close}
+            footer={<>
+              <button type="button" className="btn btn-danger-ghost" onClick={() => remove(cat, id)}>Удалить</button>
+              <button type="button" className={`btn ${cat === 'business' ? '' : 'btn-accent'}`} onClick={() => openForm(cat, id)}>Изменить</button>
+              {cat === 'business' && <button type="button" className="btn btn-accent" onClick={() => { setDeal({ quantity: 1, price: 0 }); setEditor({ kind: 'sale-business', id }); }}>Продать</button>}
+            </>}
+          >
+            <KeyValues rows={rows} />
+          </Sheet>
         );
       })()}
 
-      {sale && (() => {
-        const result = getSaleResult();
+      {/* ---------- forms ---------- */}
+      {editor?.kind === 'form' && (
+        <Sheet
+          title={editor.id ? 'Изменить' : ADD_LABEL[editor.category]}
+          onClose={close}
+          footer={<>
+            <button type="button" className="btn" onClick={close}>Отмена</button>
+            <button type="button" className="btn btn-accent" onClick={save}>{editor.id ? 'Сохранить' : 'Добавить'}</button>
+          </>}
+        >
+          {editor.category === 'stocks' && <>
+            <Field label="Компания">
+              <Chips options={STOCK_404_NAMES.map(n => ({ value: n, label: n }))} value={stockForm.name} onChange={name => setStockForm({ ...stockForm, name })} />
+            </Field>
+            <FieldRow>
+              <Field label="Количество"><CountInput value={stockForm.quantity} onChange={quantity => setStockForm({ ...stockForm, quantity })} /></Field>
+              <Field label="Цена за акцию"><MoneyInput value={stockForm.price} onChange={price => setStockForm({ ...stockForm, price })} /></Field>
+            </FieldRow>
+            <KeyValues rows={[{ label: 'Всего', value: money(stockForm.quantity * stockForm.price), strong: true }]} />
+          </>}
+          {editor.category === 'business' && <>
+            <Field label="Размер" hint={!outerOpen ? 'Крупные бизнесы откроются на внешнем круге' : 'Крупные не сочетаются со средними и мелкими'}>
+              <Chips options={businessOptions} value={bizForm.type} onChange={type => setBizForm({ ...bizForm, type })} />
+            </Field>
+            {session.income.salary > 0 && bizForm.type !== 'small' && <Notice tone="warn">Этот бизнес потребует уволиться — зарплата обнулится.</Notice>}
+            <Field label="Название"><TextInput value={bizForm.name} onChange={name => setBizForm({ ...bizForm, name })} placeholder="Название бизнеса" /></Field>
+            <Field label="Доход в месяц"><MoneyInput value={bizForm.income} onChange={income => setBizForm({ ...bizForm, income })} allowNegative /></Field>
+          </>}
+          {editor.category === 'property' && <>
+            <Field label="Что покупаете" hint={`Содержание ${money(propertyMeta(propForm.type).expense)} в месяц, максимум ${propertyMeta(propForm.type).limit}`}>
+              <Chips
+                options={PROPERTY_TYPES.map(t => ({ value: t.value, label: `${t.label} ${counts[t.value]}/${t.limit}` }))}
+                value={propForm.type}
+                onChange={type => setPropForm({ ...propForm, type })}
+              />
+            </Field>
+            <Field label="Название"><TextInput value={propForm.name} onChange={name => setPropForm({ ...propForm, name })} placeholder={propertyMeta(propForm.type).label} /></Field>
+            <Field label="Стоимость"><MoneyInput value={propForm.cost} onChange={cost => setPropForm({ ...propForm, cost })} /></Field>
+          </>}
+          {editor.category === 'whims' && <>
+            <Field label="Название"><TextInput value={whimForm.name} onChange={name => setWhimForm({ ...whimForm, name })} placeholder="Причуда" /></Field>
+            <Field label="Стоимость"><MoneyInput value={whimForm.cost} onChange={cost => setWhimForm({ ...whimForm, cost })} /></Field>
+          </>}
+        </Sheet>
+      )}
+
+      {/* ---------- stock sale ---------- */}
+      {editor?.kind === 'sale-stock' && (() => {
+        const g = groups.find(x => x.name === editor.name);
+        if (!g) return null;
+        const qty = Math.min(deal.quantity, g.quantity);
+        const gross = qty * deal.price;
+        const invested = investedFor(data.stocks, g.name, qty);
         return (
-          <div className="confirm-dialog-backdrop" onClick={() => setSale(null)} role="presentation">
-            <div className="confirm-dialog sale-dialog" role="dialog" aria-modal="true" onClick={event => event.stopPropagation()}>
-              <h2 className="confirm-dialog-title">Продажа актива</h2>
-              <p className="confirm-dialog-message">{result.title}</p>
-              {sale.type === 'stock' && (
-                <>
-                  <div className="form-group"><label>Сколько продать</label><input type="number" value={sale.quantity || ''} onChange={event => setSale({ ...sale, quantity: Number(event.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                  <div className="form-group"><label>Цена продажи</label><input type="number" value={sale.price || ''} onChange={event => setSale({ ...sale, price: Number(event.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                </>
-              )}
-              {sale.type === 'business' && (
-                <div className="form-group"><label>Цена продажи</label><input type="number" value={sale.price || ''} onChange={event => setSale({ ...sale, price: Number(event.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-              )}
-              <div className="sale-summary">
-                <div className="item-details"><span>Получишь денег</span><strong className="positive-text">${result.gross.toLocaleString('ru-RU')}</strong></div>
-                <div className="item-details"><span>Вложено</span><strong>${result.invested.toLocaleString('ru-RU')}</strong></div>
-                <div className="item-details sale-net"><span>Итоговая выгода</span><strong className={result.profit >= 0 ? 'positive-text' : 'negative-text'}>${result.profit.toLocaleString('ru-RU')}</strong></div>
-              </div>
-              <div className="confirm-dialog-actions">
-                <button className="btn" onClick={() => setSale(null)}>Отмена</button>
-                <button className="btn btn-accent" onClick={confirmSale}>Продать</button>
-              </div>
-            </div>
-          </div>
+          <Sheet title={`Продать ${g.name}`} subtitle="Списываются сначала самые ранние партии" onClose={close}
+            footer={<>
+              <button type="button" className="btn" onClick={close}>Отмена</button>
+              <button type="button" className="btn btn-accent" onClick={() => sellStock(g.name)}>Продать за {money(gross)}</button>
+            </>}
+          >
+            <FieldRow>
+              <Field label={`Сколько, из ${g.quantity}`}><CountInput value={deal.quantity} onChange={quantity => setDeal({ ...deal, quantity: Math.min(g.quantity, quantity) })} /></Field>
+              <Field label="Цена за акцию"><MoneyInput value={deal.price} onChange={price => setDeal({ ...deal, price })} /></Field>
+            </FieldRow>
+            <KeyValues rows={[
+              { label: 'Вложено', value: money(invested) },
+              { label: 'Выгода', value: money(gross - invested), tone: toneOf(gross - invested) },
+              { label: 'Получите', value: money(gross), strong: true },
+            ]} />
+          </Sheet>
+        );
+      })()}
+
+      {editor?.kind === 'sale-business' && (() => {
+        const b = data.business.find(x => x.id === editor.id);
+        if (!b) return null;
+        return (
+          <Sheet title={`Продать ${b.name}`} onClose={close}
+            footer={<>
+              <button type="button" className="btn" onClick={close}>Отмена</button>
+              <button type="button" className="btn btn-accent" onClick={() => sellBusiness(b.id)}>Продать за {money(deal.price)}</button>
+            </>}
+          >
+            <Field label="Цена продажи"><MoneyInput value={deal.price} onChange={price => setDeal({ ...deal, price })} /></Field>
+            <Notice>Доход {money(b.income)} в месяц исчезнет из отчёта.</Notice>
+          </Sheet>
+        );
+      })()}
+
+      {editor?.kind === 'dividend' && (() => {
+        const g = groups.find(x => x.name === editor.name);
+        if (!g) return null;
+        return (
+          <Sheet title={`Дивиденды ${g.name}`} subtitle="Разовая выплата — попадёт в журнал" onClose={close}
+            footer={<>
+              <button type="button" className="btn" onClick={close}>Отмена</button>
+              <button type="button" className="btn btn-accent" onClick={() => receiveDividend(g.name)}>Получить {money(g.quantity * deal.price)}</button>
+            </>}
+          >
+            <Field label={`На одну акцию, всего ${g.quantity} шт`}><MoneyInput value={deal.price} onChange={price => setDeal({ ...deal, price })} /></Field>
+          </Sheet>
+        );
+      })()}
+
+      {editor?.kind === 'convert' && (() => {
+        const g = groups.find(x => x.name === 'TO');
+        if (!g) return null;
+        const qty = Math.min(deal.quantity, g.quantity);
+        return (
+          <Sheet title="Обменять TO на TP" onClose={close}
+            footer={<>
+              <button type="button" className="btn" onClick={close}>Отмена</button>
+              <button type="button" className="btn btn-accent" onClick={convert}>Обменять {qty} шт</button>
+            </>}
+          >
+            <FieldRow>
+              <Field label={`Сколько, из ${g.quantity}`}><CountInput value={deal.quantity} onChange={quantity => setDeal({ ...deal, quantity: Math.min(g.quantity, quantity) })} /></Field>
+              <Field label="Цена TP за штуку"><MoneyInput value={deal.price} onChange={price => setDeal({ ...deal, price })} placeholder="200" /></Field>
+            </FieldRow>
+            <KeyValues rows={[{ label: 'Стоимость новых TP', value: money(qty * deal.price), strong: true }]} />
+          </Sheet>
         );
       })()}
     </div>

@@ -1,166 +1,129 @@
 import { useState } from 'react';
 import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
-import type { FastTrackAsset } from '../types';
 import { generateId } from '../utils';
+import { AddButton, Empty, Field, FieldRow, KeyValues, ListItem, MoneyInput, ScreenHeader, Section, Sheet, TextInput, money } from '../ui';
+
+type Editor = { kind: 'form'; id: string | null } | { kind: 'view'; id: string } | null;
+
+const RULES: Record<string, string> = {
+  '202': 'Купите свою мечту или две чужие и наберите ещё $50 000 пассивного дохода.',
+  '303': 'Стартовый доход — пассивный ×100. Победа: +$50 000 или своя мечта.',
+  default: 'Наберите ещё $50 000 пассивного дохода или купите свою мечту (либо две чужие).',
+};
 
 export function FastTrackScreen() {
-    const { session, updateSession, addLogEntry, triggerAnimation } = useGame();
-    const confirm = useConfirm();
-    const ft = session.fastTrack;
+  const { session, updateSession, addLogEntry, triggerAnimation } = useGame();
+  const confirm = useConfirm();
+  const [editor, setEditor] = useState<Editor>(null);
+  const [form, setForm] = useState({ description: '', cost: 0, cashFlow: 0 });
+  const ft = session.fastTrack;
+  if (!ft) return null;
 
-    const [form, setForm] = useState({ description: '', cost: 0, cashFlow: 0 });
-    const [editId, setEditId] = useState<string | null>(null);
+  const ftCashFlow = ft.assets.reduce((sum, a) => sum + a.cashFlow, 0);
+  const current = ft.cashFlowDayIncome + ftCashFlow;
+  const progress = Math.min(100, ft.targetIncome > 0 ? current / ft.targetIncome * 100 : 0);
+  const won = current >= ft.targetIncome;
+  const close = () => setEditor(null);
 
-    if (!ft) return null;
+  const openForm = (id: string | null) => {
+    const a = id ? ft.assets.find(x => x.id === id) : null;
+    setForm(a ? { description: a.description, cost: a.cost, cashFlow: a.cashFlow } : { description: '', cost: 0, cashFlow: 0 });
+    setEditor({ kind: 'form', id });
+  };
 
-    const ftCashFlow = ft.assets.reduce((s, a) => s + a.cashFlow, 0);
-    const currentIncome = ft.cashFlowDayIncome + ftCashFlow;
-    const progress = Math.min((currentIncome / ft.targetIncome) * 100, 100);
-    const won = currentIncome >= ft.targetIncome;
-    const targetNote = session.gameVersion === '202'
-        ? 'Для версии 202: нужно купить свою мечту либо две другие, а также набрать $50 000 пассивного дохода сверху.'
-        : session.gameVersion === '303'
-            ? 'Для версии 303: старый пассивный доход умножается на 100. Для победы нужно прибавить $50 000 либо купить свою мечту.'
-            : 'Для версии 101: Наберите 50.000$ пассивного дохода на скоростной дорожке, либо купите свою мечту (альтернатива - две чужие мечты).';
+  const save = (id: string | null) => {
+    const assets = id ? ft.assets.map(a => a.id === id ? { ...form, id } : a) : [...ft.assets, { ...form, id: generateId() }];
+    updateSession(prev => prev.fastTrack ? { ...prev, fastTrack: { ...prev.fastTrack, assets } } : prev);
+    const next = ft.cashFlowDayIncome + assets.reduce((sum, a) => sum + a.cashFlow, 0);
+    if (!won && next >= ft.targetIncome) triggerAnimation('confetti');
+    addLogEntry({
+      type: id ? 'asset_edit' : 'asset_add',
+      message: `Скоростная дорожка: ${id ? 'изменён' : 'куплен'} бизнес${form.description ? ` «${form.description}»` : ''}`,
+      details: `Стоимость ${money(form.cost)}, поток ${money(form.cashFlow)}/мес`,
+    });
+    close();
+  };
 
-    const saveAsset = () => {
-        const nextAssets = [...ft.assets];
-        if (editId) {
-            const idx = nextAssets.findIndex(a => a.id === editId);
-            if (idx >= 0) nextAssets[idx] = { ...form, id: editId };
-        } else {
-            nextAssets.push({ ...form, id: generateId() });
-        }
-        updateSession(prev => {
-            if (!prev.fastTrack) return prev;
-            return { ...prev, fastTrack: { ...prev.fastTrack, assets: nextAssets } };
-        });
-        const nextCashFlow = nextAssets.reduce((s, a) => s + a.cashFlow, 0);
-        const nextIncome = ft.cashFlowDayIncome + nextCashFlow;
-        if (!won && nextIncome >= ft.targetIncome) {
-            triggerAnimation('confetti');
-        }
-        addLogEntry({
-            type: editId ? 'asset_edit' : 'asset_add',
-            message: `Скоростная дорожка: ${editId ? 'изменена' : 'добавлена'} отрасль${form.description ? ` «${form.description}»` : ''}`,
-            details: `Стоимость: $${form.cost}, CF: $${form.cashFlow}/мес`,
-        });
-        setForm({ description: '', cost: 0, cashFlow: 0 });
-        setEditId(null);
-    };
+  const remove = async (id: string) => {
+    if (!await confirm({ title: 'Удалить бизнес?', message: 'Его поток пропадёт из прогресса.', confirmText: 'Удалить', tone: 'danger' })) return;
+    const asset = ft.assets.find(a => a.id === id);
+    updateSession(prev => prev.fastTrack ? { ...prev, fastTrack: { ...prev.fastTrack, assets: prev.fastTrack.assets.filter(a => a.id !== id) } } : prev);
+    if (asset) addLogEntry({ type: 'asset_remove', message: `Скоростная дорожка: удалён бизнес${asset.description ? ` «${asset.description}»` : ''}` });
+    close();
+  };
 
-    const editAsset = (a: FastTrackAsset) => {
-        setForm({ description: a.description, cost: a.cost, cashFlow: a.cashFlow });
-        setEditId(a.id);
-    };
+  const backToRatRace = async () => {
+    if (!await confirm({
+      title: 'Вернуться в крысиные бега?',
+      message: 'Бизнесы скоростной дорожки будут стёрты. Выйти снова можно, когда условия выполнены.',
+      confirmText: 'Вернуться',
+      tone: 'danger',
+    })) return;
+    triggerAnimation('shimmer');
+    updateSession(prev => ({ ...prev, fastTrack: null }));
+    addLogEntry({ type: 'rat_race_exit', message: 'Возврат в крысиные бега', details: 'Выход на внешний круг отменён вручную' });
+  };
 
-    const deleteAsset = async (id: string) => {
-        if (!await confirm({ message: 'Удалить эту отрасль?', confirmText: 'Удалить', tone: 'danger' })) return;
-        const asset = ft.assets.find(a => a.id === id);
-        updateSession(prev => {
-            if (!prev.fastTrack) return prev;
-            return { ...prev, fastTrack: { ...prev.fastTrack, assets: prev.fastTrack.assets.filter(a => a.id !== id) } };
-        });
-        if (asset) {
-            addLogEntry({
-                type: 'asset_remove',
-                message: `Скоростная дорожка: удалена отрасль${asset.description ? ` «${asset.description}»` : ''}`,
-            });
-        }
-    };
+  return (
+    <div className="screen screen-fasttrack">
+      <ScreenHeader title="Скоростная дорожка" subtitle={RULES[session.gameVersion] ?? RULES.default} />
 
-    const returnToRatRace = async () => {
-        if (!await confirm({
-            message: 'Вернуться обратно в крысиные бега? Все активы скоростной дорожки будут стерты. Скоростную дорожку можно будет включить снова, когда условие выхода выполнено.',
-            confirmText: 'Вернуться',
-            tone: 'danger',
-        })) return;
-        triggerAnimation('shimmer');
-        updateSession(prev => ({ ...prev, fastTrack: null }));
-        addLogEntry({
-            type: 'rat_race_exit',
-            message: 'Возврат в крысиные бега',
-            details: 'Переход на внешний круг отменён вручную',
-        });
-    };
-
-    return (
-        <div className="screen">
-            <div className="screen-header">
-                <h1>🏆 Скоростная дорожка</h1>
-                <button className="btn btn-sm" onClick={returnToRatRace}>Вернуться назад</button>
-            </div>
-
-            {won && (
-                <div className="rat-race-banner success" style={{ background: 'linear-gradient(135deg, rgba(255,215,0,0.2), rgba(255,165,0,0.15))', borderColor: 'rgba(255,215,0,0.4)', color: '#ffd700' }}>
-                    🎊 Вы ВЫИГРАЛИ! Доход достиг цели!
-                </div>
-            )}
-
-            {/* Progress */}
-            <div className="card">
-                <h2 className="card-title">🎯 Прогресс к победе</h2>
-                <div className="ft-progress-bar">
-                    <div className="ft-progress-fill" style={{ width: `${progress}%` }} />
-                </div>
-                <div className="ft-progress-labels">
-                    <span>${currentIncome.toLocaleString('ru-RU')}/мес</span>
-                    <span>Цель: ${ft.targetIncome.toLocaleString('ru-RU')}/мес</span>
-                </div>
-                <p className="ft-target-note">
-                    {targetNote}
-                </p>
-            </div>
-
-            {/* Summary */}
-            <div className="summary-grid two-col">
-                <div className="summary-card positive">
-                    <div className="summary-label">Доход на старте дорожки</div>
-                    <div className="summary-value">${ft.cashFlowDayIncome.toLocaleString('ru-RU')}</div>
-                </div>
-                <div className="summary-card">
-                    <div className="summary-label">Доход от отраслей</div>
-                    <div className="summary-value">${ftCashFlow.toLocaleString('ru-RU')}</div>
-                </div>
-            </div>
-
-            {/* Add asset */}
-            <div className="card form-card">
-                <h3>{editId ? 'Редактировать' : '+ Добавить'} отрасль</h3>
-                <div className="form-group"><label>Название (необязательно)</label><input type="text" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Авиакомпания, Сеть ресторанов..." /></div>
-                <div className="form-row">
-                    <div className="form-group"><label>Стоимость</label><input type="number" value={form.cost || ''} onChange={e => setForm({ ...form, cost: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                    <div className="form-group"><label>Денежный поток (мес.)</label><input type="number" value={form.cashFlow || ''} onChange={e => setForm({ ...form, cashFlow: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                </div>
-                <div className="form-actions">
-                    <button className="btn btn-accent" onClick={saveAsset}>{editId ? 'Сохранить' : 'Добавить'}</button>
-                    {editId && <button className="btn" onClick={() => { setEditId(null); setForm({ description: '', cost: 0, cashFlow: 0 }); }}>Отмена</button>}
-                </div>
-            </div>
-
-            {/* Assets list */}
-            <div className="items-list">
-                {ft.assets.length === 0 && (
-                    <div className="empty-state"><div className="empty-icon">🏢</div><p>Добавьте первую отрасль</p></div>
-                )}
-                {ft.assets.map(a => (
-                    <div key={a.id} className="item-card" onClick={() => editAsset(a)}>
-                        <div className="item-header">
-                            <span className="item-name">🏢 {a.description || 'Без названия'}</span>
-                            <button className="btn-delete-sm" onClick={e => { e.stopPropagation(); deleteAsset(a.id); }}>🗑️</button>
-                        </div>
-                        <div className="item-details">
-                            <span>Стоимость</span>
-                            <strong>${a.cost.toLocaleString('ru-RU')}</strong>
-                        </div>
-                        <div className="item-details">
-                            <span>Денежный поток</span>
-                            <strong className={a.cashFlow >= 0 ? 'positive-text' : 'negative-text'}>${a.cashFlow.toLocaleString('ru-RU')}/мес</strong>
-                        </div>
-                    </div>
-                ))}
-            </div>
+      <section className={`ft-hero ${won ? 'is-won' : ''}`}>
+        <span className="payday-label">{won ? 'Цель достигнута' : 'Доход в месяц'}</span>
+        <strong className="payday-value">{money(current)}</strong>
+        <div className="ft-track" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>
+          <span style={{ width: `${progress}%` }} />
         </div>
-    );
+        <div className="ft-scale">
+          <span>Старт {money(ft.cashFlowDayIncome)}</span>
+          <span>Цель {money(ft.targetIncome)}</span>
+        </div>
+        {!won && <p className="ft-left">Осталось {money(ft.targetIncome - current)}</p>}
+      </section>
+
+      <Section title="Бизнесы дорожки" aside={<span className="section-note">+{money(ftCashFlow)}/мес</span>}>
+        <AddButton onClick={() => openForm(null)}>Купить бизнес</AddButton>
+        <div className="list">
+          {ft.assets.length === 0
+            ? <Empty title="Пока ничего" text="Каждая покупка добавит свой поток к прогрессу." />
+            : ft.assets.map(a => (
+              <ListItem key={a.id} title={a.description || 'Без названия'} meta={`Стоимость ${money(a.cost)}`} value={`+${money(a.cashFlow)}`} valueTone="pos"
+                onClick={() => setEditor({ kind: 'view', id: a.id })} />
+            ))}
+        </div>
+      </Section>
+
+      <button type="button" className="link-btn link-danger" onClick={backToRatRace}>Вернуться в крысиные бега</button>
+
+      {editor?.kind === 'view' && (() => {
+        const a = ft.assets.find(x => x.id === editor.id); if (!a) return null;
+        return (
+          <Sheet title={a.description || 'Бизнес'} onClose={close}
+            footer={<>
+              <button type="button" className="btn btn-danger-ghost" onClick={() => remove(a.id)}>Удалить</button>
+              <button type="button" className="btn btn-accent" onClick={() => openForm(a.id)}>Изменить</button>
+            </>}
+          >
+            <KeyValues rows={[{ label: 'Стоимость', value: money(a.cost) }, { label: 'Поток в месяц', value: money(a.cashFlow), tone: 'pos', strong: true }]} />
+          </Sheet>
+        );
+      })()}
+
+      {editor?.kind === 'form' && (
+        <Sheet title={editor.id ? 'Изменить бизнес' : 'Купить бизнес'} onClose={close}
+          footer={<>
+            <button type="button" className="btn" onClick={close}>Отмена</button>
+            <button type="button" className="btn btn-accent" onClick={() => save(editor.id)}>{editor.id ? 'Сохранить' : 'Добавить'}</button>
+          </>}
+        >
+          <Field label="Название, если хотите"><TextInput value={form.description} onChange={description => setForm({ ...form, description })} placeholder="Авиакомпания, сеть ресторанов" /></Field>
+          <FieldRow>
+            <Field label="Стоимость"><MoneyInput value={form.cost} onChange={cost => setForm({ ...form, cost })} /></Field>
+            <Field label="Поток в месяц"><MoneyInput value={form.cashFlow} onChange={cashFlow => setForm({ ...form, cashFlow })} /></Field>
+          </FieldRow>
+        </Sheet>
+      )}
+    </div>
+  );
 }

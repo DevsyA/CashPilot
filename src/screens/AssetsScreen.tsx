@@ -1,494 +1,445 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
+import { useNav } from '../nav';
 import { Assets303Screen } from './Assets303Screen';
 import { Assets404Screen } from './Assets404Screen';
-import { calcRealEstatePlayerShare } from '../types';
-import type { StockAsset, RealEstateAsset, BusinessAsset } from '../types';
+import { calcBusinessCF, calcDividends, calcPassiveIncome, calcRealEstateCF, calcRealEstatePlayerShare } from '../types';
+import type { BusinessAsset, RealEstateAsset, StockAsset } from '../types';
 import { generateId } from '../utils';
+import {
+  AddButton, Chips, Empty, Field, FieldRow, KeyValues, ListItem, MoneyInput, CountInput,
+  ScreenHeader, Segmented, Sheet, TextInput, money, toneOf,
+} from '../ui';
 
-type AssetTab = 'stocks' | 'realEstate' | 'business';
-type SaleState =
-    | { type: 'stock'; asset: StockAsset; pricePerShare: number; shares: number }
-    | { type: 'realEstate'; asset: RealEstateAsset; salePrice: number }
-    | { type: 'business'; asset: BusinessAsset; salePrice: number }
-    | null;
-type RealEstateForm = Omit<RealEstateAsset, 'id'> & {
-    owner: 'current' | 'other';
-    ownerName: string;
-    ownershipPercent: number;
-};
+type Category = 'stocks' | 'realEstate' | 'business';
 
-const ASSET_NAME_TEMPLATES = ['MYT4U', 'OK4U', 'ON'];
-const REAL_ESTATE_TEMPLATES = ['дом 3/2', 'дом 2/1', 'дуплекс', 'четырехплекс', 'восьмиплекс'];
-const BUSINESS_TEMPLATES = ['Карточка 1', 'Карточка 2', 'Карточка 3', 'Автомойка'];
-const DEFAULT_RE_FORM: RealEstateForm = {
-    description: '',
-    downPayment: 0,
-    cost: 0,
-    mortgage: 0,
-    cashFlow: 0,
-    owner: 'current',
-    ownerName: '',
-    ownershipPercent: 100,
-};
+type Editor =
+  | { kind: 'form'; category: Category; id: string | null }
+  | { kind: 'view'; category: Category; id: string }
+  | { kind: 'sale'; category: Category; id: string }
+  | null;
+
+const STOCK_TEMPLATES = ['MYT4U', 'OK4U', 'ON'];
+const REAL_ESTATE_TEMPLATES = ['Дом 3/2', 'Дом 2/1', 'Дуплекс', 'Четырёхплекс', 'Восьмиплекс'];
+const BUSINESS_TEMPLATES = ['Автомойка', 'Пиццерия', 'Магазин'];
+
+const EMPTY_STOCK = { name: '', numberOfShares: 0, costPerShare: 0, dividendPerShare: 0 };
+const EMPTY_RE = { description: '', downPayment: 0, cost: 0, mortgage: 0, cashFlow: 0, owner: 'current' as 'current' | 'other', ownerName: '', ownershipPercent: 100 };
+const EMPTY_BIZ = { description: '', downPayment: 0, cost: 0, liability: 0, cashFlow: 0 };
+
+const CATEGORY_NOUN: Record<Category, string> = { stocks: 'акции', realEstate: 'недвижимость', business: 'бизнес' };
 
 function AssetsLegacyScreen() {
-    const { session, updateSession, addLogEntry } = useGame();
-    const confirm = useConfirm();
-    const [tab, setTab] = useState<AssetTab>('stocks');
-    const [sale, setSale] = useState<SaleState>(null);
-    const a = session.assets;
+  const { session, updateSession, addLogEntry } = useGame();
+  const { intent, consumeIntent } = useNav();
+  const confirm = useConfirm();
+  const [category, setCategory] = useState<Category>('stocks');
+  const [editor, setEditor] = useState<Editor>(null);
+  const a = session.assets;
 
-    // ---- STOCKS ----
-    const [stockForm, setStockForm] = useState({ name: '', numberOfShares: 0, costPerShare: 0, dividendPerShare: 0 });
-    const [editStockId, setEditStockId] = useState<string | null>(null);
+  const [stockForm, setStockForm] = useState(EMPTY_STOCK);
+  const [reForm, setReForm] = useState(EMPTY_RE);
+  const [bizForm, setBizForm] = useState(EMPTY_BIZ);
+  const [sale, setSale] = useState({ price: 0, quantity: 0 });
 
-    const saveStock = () => {
-        if (!stockForm.name.trim()) return;
-        updateSession(prev => {
-            const stocks = [...prev.assets.stocks];
-            if (editStockId) {
-                const idx = stocks.findIndex(s => s.id === editStockId);
-                if (idx >= 0) stocks[idx] = { ...stockForm, id: editStockId };
-            } else {
-                stocks.push({ ...stockForm, id: generateId() });
-            }
-            return { ...prev, assets: { ...prev.assets, stocks } };
+  const openForm = (cat: Category, id: string | null = null) => {
+    if (cat === 'stocks') {
+      const s = id ? a.stocks.find(item => item.id === id) : null;
+      setStockForm(s ? { name: s.name, numberOfShares: s.numberOfShares, costPerShare: s.costPerShare, dividendPerShare: s.dividendPerShare } : EMPTY_STOCK);
+    } else if (cat === 'realEstate') {
+      const r = id ? a.realEstate.find(item => item.id === id) : null;
+      setReForm(r ? { description: r.description, downPayment: r.downPayment, cost: r.cost, mortgage: r.mortgage, cashFlow: r.cashFlow, owner: r.owner ?? 'current', ownerName: r.ownerName ?? '', ownershipPercent: r.ownershipPercent ?? 100 } : EMPTY_RE);
+    } else {
+      const b = id ? a.business.find(item => item.id === id) : null;
+      setBizForm(b ? { description: b.description, downPayment: b.downPayment, cost: b.cost, liability: b.liability, cashFlow: b.cashFlow } : EMPTY_BIZ);
+    }
+    setEditor({ kind: 'form', category: cat, id });
+  };
+
+  useEffect(() => {
+    if (intent !== 'add-asset') return;
+    consumeIntent();
+    openForm(category);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intent]);
+
+  const close = () => setEditor(null);
+
+  /* ---------- save ---------- */
+  const save = () => {
+    if (!editor || editor.kind !== 'form') return;
+    const { id } = editor;
+    if (editor.category === 'stocks') {
+      if (!stockForm.name.trim()) return;
+      updateSession(prev => {
+        const stocks = id
+          ? prev.assets.stocks.map(s => s.id === id ? { ...stockForm, id } : s)
+          : [...prev.assets.stocks, { ...stockForm, id: generateId() }];
+        return { ...prev, assets: { ...prev.assets, stocks } };
+      });
+      addLogEntry({
+        type: id ? 'asset_edit' : 'asset_add',
+        message: `${id ? 'Изменены' : 'Куплены'} акции «${stockForm.name}»`,
+        details: `${stockForm.numberOfShares} шт × ${money(stockForm.costPerShare)}, дивиденд ${money(stockForm.dividendPerShare)}`,
+      });
+    } else if (editor.category === 'realEstate') {
+      if (!reForm.description.trim()) return;
+      const next = { ...reForm, mortgage: Math.max(0, reForm.cost - reForm.downPayment) };
+      updateSession(prev => {
+        const realEstate = id
+          ? prev.assets.realEstate.map(r => r.id === id ? { ...next, id } : r)
+          : [...prev.assets.realEstate, { ...next, id: generateId() }];
+        return { ...prev, assets: { ...prev.assets, realEstate } };
+      });
+      addLogEntry({
+        type: id ? 'asset_edit' : 'asset_add',
+        message: `${id ? 'Изменена' : 'Куплена'} недвижимость «${next.description}»`,
+        details: `Стоимость ${money(next.cost)}, ипотека ${money(next.mortgage)}, поток ${money(calcRealEstatePlayerShare(next.cashFlow, next))}/мес, доля ${next.ownershipPercent}%`,
+      });
+    } else {
+      if (!bizForm.description.trim()) return;
+      updateSession(prev => {
+        const business = id
+          ? prev.assets.business.map(b => b.id === id ? { ...bizForm, id } : b)
+          : [...prev.assets.business, { ...bizForm, id: generateId() }];
+        return { ...prev, assets: { ...prev.assets, business } };
+      });
+      addLogEntry({
+        type: id ? 'asset_edit' : 'asset_add',
+        message: `${id ? 'Изменён' : 'Куплен'} бизнес «${bizForm.description}»`,
+        details: `Стоимость ${money(bizForm.cost)}, поток ${money(bizForm.cashFlow)}/мес`,
+      });
+    }
+    close();
+  };
+
+  /* ---------- delete ---------- */
+  const remove = async (cat: Category, id: string) => {
+    if (!await confirm({
+      title: 'Удалить запись?',
+      message: 'Актив исчезнет без продажи — используйте это, если он был добавлен по ошибке.',
+      confirmText: 'Удалить',
+      tone: 'danger',
+    })) return;
+    const name = cat === 'stocks' ? a.stocks.find(s => s.id === id)?.name : cat === 'realEstate' ? a.realEstate.find(r => r.id === id)?.description : a.business.find(b => b.id === id)?.description;
+    updateSession(prev => ({
+      ...prev,
+      assets: {
+        stocks: cat === 'stocks' ? prev.assets.stocks.filter(s => s.id !== id) : prev.assets.stocks,
+        realEstate: cat === 'realEstate' ? prev.assets.realEstate.filter(r => r.id !== id) : prev.assets.realEstate,
+        business: cat === 'business' ? prev.assets.business.filter(b => b.id !== id) : prev.assets.business,
+      },
+    }));
+    if (name) addLogEntry({ type: 'asset_remove', message: `Удалена запись «${name}»` });
+    close();
+  };
+
+  /* ---------- sale ---------- */
+  const openSale = (cat: Category, id: string) => {
+    if (cat === 'stocks') {
+      const s = a.stocks.find(item => item.id === id);
+      if (s) setSale({ price: s.costPerShare, quantity: s.numberOfShares });
+    } else if (cat === 'realEstate') {
+      const r = a.realEstate.find(item => item.id === id);
+      if (r) setSale({ price: calcRealEstatePlayerShare(r.cost, r), quantity: 1 });
+    } else {
+      const b = a.business.find(item => item.id === id);
+      if (b) setSale({ price: b.cost, quantity: 1 });
+    }
+    setEditor({ kind: 'sale', category: cat, id });
+  };
+
+  const saleResult = (cat: Category, id: string) => {
+    if (cat === 'stocks') {
+      const s = a.stocks.find(item => item.id === id);
+      if (!s) return null;
+      const qty = Math.min(sale.quantity, s.numberOfShares);
+      return { title: s.name, gross: qty * sale.price, debt: 0, net: qty * sale.price, qty };
+    }
+    if (cat === 'realEstate') {
+      const r = a.realEstate.find(item => item.id === id);
+      if (!r) return null;
+      const debt = calcRealEstatePlayerShare(r.mortgage, r);
+      return { title: r.description, gross: sale.price, debt, net: sale.price - debt, qty: 1 };
+    }
+    const b = a.business.find(item => item.id === id);
+    if (!b) return null;
+    return { title: b.description, gross: sale.price, debt: b.liability, net: sale.price - b.liability, qty: 1 };
+  };
+
+  const confirmSale = () => {
+    if (!editor || editor.kind !== 'sale') return;
+    const { category: cat, id } = editor;
+    const result = saleResult(cat, id);
+    if (!result) return;
+    updateSession(prev => {
+      if (cat === 'stocks') {
+        const stocks = prev.assets.stocks.flatMap(s => {
+          if (s.id !== id) return [s];
+          const left = s.numberOfShares - result.qty;
+          return left > 0 ? [{ ...s, numberOfShares: left }] : [];
         });
-        setStockForm({ name: '', numberOfShares: 0, costPerShare: 0, dividendPerShare: 0 });
-        addLogEntry({
-            type: editStockId ? 'asset_edit' : 'asset_add',
-            message: `${editStockId ? 'Изменена' : 'Добавлена'} акция «${stockForm.name}»`,
-            details: `${stockForm.numberOfShares} шт × $${stockForm.costPerShare}, дивиденд: $${stockForm.dividendPerShare}`,
-        });
-        setEditStockId(null);
-    };
+        return { ...prev, assets: { ...prev.assets, stocks } };
+      }
+      if (cat === 'realEstate') return { ...prev, assets: { ...prev.assets, realEstate: prev.assets.realEstate.filter(r => r.id !== id) } };
+      return { ...prev, assets: { ...prev.assets, business: prev.assets.business.filter(b => b.id !== id) } };
+    });
+    addLogEntry({
+      type: 'asset_remove',
+      message: `Продан актив «${result.title}»`,
+      details: `Продажа ${money(result.gross)}, долги ${money(result.debt)}, на руки ${money(result.net)}`,
+    });
+    close();
+  };
 
-    const editStock = (s: StockAsset) => {
-        setStockForm({ name: s.name, numberOfShares: s.numberOfShares, costPerShare: s.costPerShare, dividendPerShare: s.dividendPerShare });
-        setEditStockId(s.id);
-    };
+  /* ---------- derived ---------- */
+  const stockValue = a.stocks.reduce((s, x) => s + x.numberOfShares * x.costPerShare, 0);
+  const reValue = a.realEstate.reduce((s, x) => s + calcRealEstatePlayerShare(x.cost, x), 0);
+  const bizValue = a.business.reduce((s, x) => s + x.cost, 0);
+  const catIncome = category === 'stocks' ? calcDividends(a) : category === 'realEstate' ? calcRealEstateCF(a) : calcBusinessCF(a);
+  const catValue = category === 'stocks' ? stockValue : category === 'realEstate' ? reValue : bizValue;
 
-    const deleteStock = async (id: string) => {
-        if (!await confirm({ message: 'Удалить эту акцию/фонд?', confirmText: 'Удалить', tone: 'danger' })) return;
-        const stock = session.assets.stocks.find(s => s.id === id);
-        updateSession(prev => ({ ...prev, assets: { ...prev.assets, stocks: prev.assets.stocks.filter(s => s.id !== id) } }));
-        if (stock) addLogEntry({ type: 'asset_remove', message: `Удалена акция «${stock.name}»` });
-        if (editStockId === id) { setEditStockId(null); setStockForm({ name: '', numberOfShares: 0, costPerShare: 0, dividendPerShare: 0 }); }
-    };
+  const findStock = (id: string) => a.stocks.find(s => s.id === id) as StockAsset;
+  const findRe = (id: string) => a.realEstate.find(r => r.id === id) as RealEstateAsset;
+  const findBiz = (id: string) => a.business.find(b => b.id === id) as BusinessAsset;
 
-    // ---- REAL ESTATE ----
-    const [reForm, setReForm] = useState(DEFAULT_RE_FORM);
-    const [editReId, setEditReId] = useState<string | null>(null);
+  return (
+    <div className="screen screen-assets">
+      <ScreenHeader title="Активы" subtitle={<>Пассивный доход <b className="t-pos">{money(calcPassiveIncome(a))}</b> в месяц</>} />
 
-    const saveRe = () => {
-        if (!reForm.description.trim()) return;
-        const mortgage = Math.max(0, reForm.cost - reForm.downPayment);
-        const nextForm = { ...reForm, mortgage };
-        updateSession(prev => {
-            const re = [...prev.assets.realEstate];
-            if (editReId) {
-                const idx = re.findIndex(r => r.id === editReId);
-                if (idx >= 0) re[idx] = { ...nextForm, id: editReId };
-            } else {
-                re.push({ ...nextForm, id: generateId() });
-            }
-            return { ...prev, assets: { ...prev.assets, realEstate: re } };
-        });
-        setReForm(DEFAULT_RE_FORM);
-        addLogEntry({
-            type: editReId ? 'asset_edit' : 'asset_add',
-            message: `${editReId ? 'Изменена' : 'Добавлена'} недвижимость «${reForm.description}»`,
-            details: `Стоимость: $${reForm.cost}, ипотека: $${mortgage}, CF: $${calcRealEstatePlayerShare(reForm.cashFlow, reForm).toLocaleString('ru-RU')}/мес, доля: ${reForm.ownershipPercent}%`,
-        });
-        setEditReId(null);
-    };
+      <Segmented
+        value={category}
+        onChange={setCategory}
+        options={[
+          { value: 'stocks', label: 'Акции', count: a.stocks.length },
+          { value: 'realEstate', label: 'Недвижимость', count: a.realEstate.length },
+          { value: 'business', label: 'Бизнес', count: a.business.length },
+        ]}
+      />
 
-    const editRe = (r: RealEstateAsset) => {
-        setReForm({
-            description: r.description,
-            downPayment: r.downPayment,
-            cost: r.cost,
-            mortgage: r.mortgage,
-            cashFlow: r.cashFlow,
-            owner: r.owner ?? 'current',
-            ownerName: r.ownerName ?? '',
-            ownershipPercent: r.ownershipPercent ?? 100,
-        });
-        setEditReId(r.id);
-    };
+      <div className="cat-summary">
+        <div><span>Стоимость</span><strong>{money(catValue)}</strong></div>
+        <div><span>{category === 'stocks' ? 'Дивиденды' : 'Поток'} в месяц</span><strong className={catIncome < 0 ? 't-neg' : 't-pos'}>{money(catIncome)}</strong></div>
+      </div>
 
-    const deleteRe = async (id: string) => {
-        if (!await confirm({ message: 'Удалить этот объект недвижимости?', confirmText: 'Удалить', tone: 'danger' })) return;
-        const re = session.assets.realEstate.find(r => r.id === id);
-        updateSession(prev => ({ ...prev, assets: { ...prev.assets, realEstate: prev.assets.realEstate.filter(r => r.id !== id) } }));
-        if (re) addLogEntry({ type: 'asset_remove', message: `Удалена недвижимость «${re.description}»` });
-        if (editReId === id) { setEditReId(null); setReForm(DEFAULT_RE_FORM); }
-    };
+      <AddButton onClick={() => openForm(category)}>
+        {category === 'stocks' ? 'Купить акции' : category === 'realEstate' ? 'Купить недвижимость' : 'Купить бизнес'}
+      </AddButton>
 
-    // ---- BUSINESS ----
-    const [bizForm, setBizForm] = useState({ description: '', downPayment: 0, cost: 0, liability: 0, cashFlow: 0 });
-    const [editBizId, setEditBizId] = useState<string | null>(null);
+      <div className="list">
+        {category === 'stocks' && (a.stocks.length === 0
+          ? <Empty title="Акций нет" text="Купленные акции и фонды появятся здесь. Дивиденды попадут в отчёт автоматически." />
+          : a.stocks.map(s => (
+            <ListItem
+              key={s.id}
+              title={s.name}
+              meta={`${s.numberOfShares.toLocaleString('ru-RU')} шт по ${money(s.costPerShare)}`}
+              value={money(s.numberOfShares * s.costPerShare)}
+              sub={s.dividendPerShare > 0 ? `+${money(s.numberOfShares * s.dividendPerShare)}/мес` : undefined}
+              onClick={() => setEditor({ kind: 'view', category: 'stocks', id: s.id })}
+            />
+          )))}
+        {category === 'realEstate' && (a.realEstate.length === 0
+          ? <Empty title="Недвижимости нет" text="Добавьте дом или квартиру, когда купите сделку." />
+          : a.realEstate.map(r => {
+            const cf = calcRealEstatePlayerShare(r.cashFlow, r);
+            return (
+              <ListItem
+                key={r.id}
+                title={r.description}
+                meta={`Ипотека ${money(r.mortgage)}${(r.ownershipPercent ?? 100) < 100 ? `, доля ${r.ownershipPercent}%` : ''}`}
+                value={`${money(cf)}/мес`}
+                valueTone={toneOf(cf)}
+                sub={money(calcRealEstatePlayerShare(r.cost, r))}
+                onClick={() => setEditor({ kind: 'view', category: 'realEstate', id: r.id })}
+              />
+            );
+          }))}
+        {category === 'business' && (a.business.length === 0
+          ? <Empty title="Бизнеса нет" text="Добавьте бизнес, когда купите его на поле." />
+          : a.business.map(b => (
+            <ListItem
+              key={b.id}
+              title={b.description}
+              meta={`Долг ${money(b.liability)}`}
+              value={`${money(b.cashFlow)}/мес`}
+              valueTone={toneOf(b.cashFlow)}
+              sub={money(b.cost)}
+              onClick={() => setEditor({ kind: 'view', category: 'business', id: b.id })}
+            />
+          )))}
+      </div>
 
-    const saveBiz = () => {
-        if (!bizForm.description.trim()) return;
-        updateSession(prev => {
-            const biz = [...prev.assets.business];
-            if (editBizId) {
-                const idx = biz.findIndex(b => b.id === editBizId);
-                if (idx >= 0) biz[idx] = { ...bizForm, id: editBizId };
-            } else {
-                biz.push({ ...bizForm, id: generateId() });
-            }
-            return { ...prev, assets: { ...prev.assets, business: biz } };
-        });
-        setBizForm({ description: '', downPayment: 0, cost: 0, liability: 0, cashFlow: 0 });
-        addLogEntry({
-            type: editBizId ? 'asset_edit' : 'asset_add',
-            message: `${editBizId ? 'Изменён' : 'Добавлен'} бизнес «${bizForm.description}»`,
-            details: `Стоимость: $${bizForm.cost}, CF: $${bizForm.cashFlow}/мес`,
-        });
-        setEditBizId(null);
-    };
-
-    const editBiz = (b: BusinessAsset) => {
-        setBizForm({ description: b.description, downPayment: b.downPayment, cost: b.cost, liability: b.liability, cashFlow: b.cashFlow });
-        setEditBizId(b.id);
-    };
-
-    const deleteBiz = async (id: string) => {
-        if (!await confirm({ message: 'Удалить этот бизнес?', confirmText: 'Удалить', tone: 'danger' })) return;
-        const biz = session.assets.business.find(b => b.id === id);
-        updateSession(prev => ({ ...prev, assets: { ...prev.assets, business: prev.assets.business.filter(b => b.id !== id) } }));
-        if (biz) addLogEntry({ type: 'asset_remove', message: `Удалён бизнес «${biz.description}»` });
-        if (editBizId === id) { setEditBizId(null); setBizForm({ description: '', downPayment: 0, cost: 0, liability: 0, cashFlow: 0 }); }
-    };
-
-    const openStockSale = (asset: StockAsset) => {
-        setSale({ type: 'stock', asset, pricePerShare: asset.costPerShare, shares: asset.numberOfShares });
-    };
-
-    const openRealEstateSale = (asset: RealEstateAsset) => {
-        setSale({ type: 'realEstate', asset, salePrice: calcRealEstatePlayerShare(asset.cost, asset) });
-    };
-
-    const openBusinessSale = (asset: BusinessAsset) => {
-        setSale({ type: 'business', asset, salePrice: asset.cost });
-    };
-
-    const getSaleResult = () => {
-        if (!sale) return { gross: 0, debt: 0, net: 0, title: '' };
-        if (sale.type === 'stock') {
-            const shares = Math.min(Math.max(0, sale.shares), sale.asset.numberOfShares);
-            const gross = shares * sale.pricePerShare;
-            return { gross, debt: 0, net: gross, title: sale.asset.name };
+      {/* ---------- view ---------- */}
+      {editor?.kind === 'view' && (() => {
+        const { category: cat, id } = editor;
+        let title = '';
+        let rows: { label: string; value: string; tone?: 'pos' | 'neg'; strong?: boolean }[] = [];
+        if (cat === 'stocks') {
+          const s = findStock(id); if (!s) return null;
+          title = s.name;
+          rows = [
+            { label: 'Количество', value: `${s.numberOfShares.toLocaleString('ru-RU')} шт` },
+            { label: 'Цена покупки', value: money(s.costPerShare) },
+            { label: 'Стоимость', value: money(s.numberOfShares * s.costPerShare), strong: true },
+            { label: 'Дивиденды в месяц', value: money(s.numberOfShares * s.dividendPerShare), tone: 'pos' },
+          ];
+        } else if (cat === 'realEstate') {
+          const r = findRe(id); if (!r) return null;
+          const cf = calcRealEstatePlayerShare(r.cashFlow, r);
+          title = r.description;
+          rows = [
+            { label: 'Стоимость', value: money(r.cost) },
+            { label: 'Первый взнос', value: money(r.downPayment) },
+            { label: 'Ипотека', value: money(r.mortgage), tone: 'neg' },
+            { label: 'Доля игрока', value: `${r.ownershipPercent ?? 100}%` },
+            ...(r.owner === 'other' ? [{ label: 'Совладелец', value: r.ownerName || 'Другой игрок' }] : []),
+            { label: 'Поток в месяц', value: money(cf), tone: toneOf(cf), strong: true },
+          ];
+        } else {
+          const b = findBiz(id); if (!b) return null;
+          title = b.description;
+          rows = [
+            { label: 'Стоимость', value: money(b.cost) },
+            { label: 'Первый взнос', value: money(b.downPayment) },
+            { label: 'Долг', value: money(b.liability), tone: 'neg' },
+            { label: 'Поток в месяц', value: money(b.cashFlow), tone: toneOf(b.cashFlow), strong: true },
+          ];
         }
-        if (sale.type === 'realEstate') {
-            const debt = calcRealEstatePlayerShare(sale.asset.mortgage, sale.asset);
-            return { gross: sale.salePrice, debt, net: sale.salePrice - debt, title: sale.asset.description };
-        }
-        return { gross: sale.salePrice, debt: sale.asset.liability, net: sale.salePrice - sale.asset.liability, title: sale.asset.description };
-    };
+        return (
+          <Sheet
+            title={title}
+            subtitle={CATEGORY_NOUN[cat]}
+            onClose={close}
+            footer={<>
+              <button type="button" className="btn btn-danger-ghost" onClick={() => remove(cat, id)}>Удалить</button>
+              <button type="button" className="btn" onClick={() => openForm(cat, id)}>Изменить</button>
+              <button type="button" className="btn btn-accent" onClick={() => openSale(cat, id)}>Продать</button>
+            </>}
+          >
+            <KeyValues rows={rows} />
+          </Sheet>
+        );
+      })()}
 
-    const closeSale = () => setSale(null);
+      {/* ---------- form ---------- */}
+      {editor?.kind === 'form' && (
+        <Sheet
+          title={editor.id ? 'Изменить актив' : editor.category === 'stocks' ? 'Купить акции' : editor.category === 'realEstate' ? 'Купить недвижимость' : 'Купить бизнес'}
+          onClose={close}
+          footer={<>
+            <button type="button" className="btn" onClick={close}>Отмена</button>
+            <button type="button" className="btn btn-accent" onClick={save}>{editor.id ? 'Сохранить' : 'Добавить'}</button>
+          </>}
+        >
+          {editor.category === 'stocks' && <>
+            <Field label="Название">
+              <TextInput value={stockForm.name} onChange={name => setStockForm({ ...stockForm, name })} placeholder="Например, MYT4U" list="asset-name-templates" />
+            </Field>
+            <Chips options={STOCK_TEMPLATES.map(v => ({ value: v, label: v }))} value={stockForm.name} onChange={name => setStockForm({ ...stockForm, name })} />
+            <FieldRow>
+              <Field label="Количество"><CountInput value={stockForm.numberOfShares} onChange={v => setStockForm({ ...stockForm, numberOfShares: v })} /></Field>
+              <Field label="Цена за акцию"><MoneyInput value={stockForm.costPerShare} onChange={v => setStockForm({ ...stockForm, costPerShare: v })} /></Field>
+            </FieldRow>
+            <Field label="Дивиденд на акцию в месяц" hint="Для фондов и сертификатов — доход на единицу">
+              <MoneyInput value={stockForm.dividendPerShare} onChange={v => setStockForm({ ...stockForm, dividendPerShare: v })} />
+            </Field>
+            <KeyValues rows={[
+              { label: 'Всего потрачено', value: money(stockForm.numberOfShares * stockForm.costPerShare), strong: true },
+              { label: 'Дивиденды в месяц', value: money(stockForm.numberOfShares * stockForm.dividendPerShare), tone: 'pos' },
+            ]} />
+          </>}
 
-    const confirmSale = () => {
-        if (!sale) return;
-        const result = getSaleResult();
-
-        updateSession(prev => {
-            if (sale.type === 'stock') {
-                const sharesToSell = Math.min(Math.max(0, sale.shares), sale.asset.numberOfShares);
-                const stocks = prev.assets.stocks.flatMap(stock => {
-                    if (stock.id !== sale.asset.id) return [stock];
-                    const remainingShares = stock.numberOfShares - sharesToSell;
-                    return remainingShares > 0 ? [{ ...stock, numberOfShares: remainingShares }] : [];
-                });
-                return { ...prev, assets: { ...prev.assets, stocks } };
-            }
-            if (sale.type === 'realEstate') {
-                return { ...prev, assets: { ...prev.assets, realEstate: prev.assets.realEstate.filter(asset => asset.id !== sale.asset.id) } };
-            }
-            return { ...prev, assets: { ...prev.assets, business: prev.assets.business.filter(asset => asset.id !== sale.asset.id) } };
-        });
-
-        addLogEntry({
-            type: 'asset_remove',
-            message: `Продан актив «${result.title}»`,
-            details: `Сумма продажи: $${result.gross.toLocaleString('ru-RU')}, долги: $${result.debt.toLocaleString('ru-RU')}, получено: $${result.net.toLocaleString('ru-RU')}`,
-        });
-        closeSale();
-    };
-
-    // Summaries
-    const totalStockValue = a.stocks.reduce((s, st) => s + st.numberOfShares * st.costPerShare, 0);
-    const totalReValue = a.realEstate.reduce((s, r) => s + calcRealEstatePlayerShare(r.cost, r), 0);
-    const totalBizValue = a.business.reduce((s, b) => s + b.cost, 0);
-
-    return (
-        <div className="screen">
-            <div className="screen-header">
-                <h1>💎 Активы</h1>
-            </div>
-
-            {/* Summary */}
-            <div className="summary-grid">
-                <div className="summary-card">
-                    <div className="summary-label">Акции/Фонды</div>
-                    <div className="summary-value">${totalStockValue.toLocaleString('ru-RU')}</div>
-                </div>
-                <div className="summary-card">
-                    <div className="summary-label">Недвижимость</div>
-                    <div className="summary-value">${totalReValue.toLocaleString('ru-RU')}</div>
-                </div>
-                <div className="summary-card">
-                    <div className="summary-label">Бизнес</div>
-                    <div className="summary-value">${totalBizValue.toLocaleString('ru-RU')}</div>
-                </div>
-            </div>
-
-            {/* Asset Tabs */}
-            <div className="asset-tabs">
-                <button className={`asset-tab ${tab === 'stocks' ? 'active' : ''}`} onClick={() => setTab('stocks')}>📈 Акции ({a.stocks.length})</button>
-                <button className={`asset-tab ${tab === 'realEstate' ? 'active' : ''}`} onClick={() => setTab('realEstate')}>🏠 Недвижимость ({a.realEstate.length})</button>
-                <button className={`asset-tab ${tab === 'business' ? 'active' : ''}`} onClick={() => setTab('business')}>🏢 Бизнес ({a.business.length})</button>
-            </div>
-
-            {/* STOCKS TAB */}
-            {tab === 'stocks' && (
-                <>
-                    <div className="card form-card asset-form">
-                        <h3>{editStockId ? 'Редактировать' : '+ Добавить'} акции/фонды</h3>
-                        <div className="form-group">
-                            <label>Название</label>
-                            <input type="text" value={stockForm.name} onChange={e => setStockForm({ ...stockForm, name: e.target.value })} placeholder="Например: MYT4U" list="asset-name-templates" />
-                            <div className="template-chips">
-                                {ASSET_NAME_TEMPLATES.map(name => (
-                                    <button key={name} type="button" className="template-chip" onClick={() => setStockForm({ ...stockForm, name })}>{name}</button>
-                                ))}
-                            </div>
-                        </div>
-                        <div className="form-group"><label>Кол-во акций</label><input type="number" value={stockForm.numberOfShares || ''} onChange={e => setStockForm({ ...stockForm, numberOfShares: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                        <div className="form-group"><label>Цена за акцию</label><input type="number" value={stockForm.costPerShare || ''} onChange={e => setStockForm({ ...stockForm, costPerShare: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                        <div className="form-group"><label>Дивиденд на акцию</label><input type="number" value={stockForm.dividendPerShare || ''} onChange={e => setStockForm({ ...stockForm, dividendPerShare: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                        <div className="form-actions">
-                            <button className="btn btn-accent" onClick={saveStock}>{editStockId ? 'Сохранить' : 'Добавить'}</button>
-                            {editStockId && <button className="btn" onClick={() => { setEditStockId(null); setStockForm({ name: '', numberOfShares: 0, costPerShare: 0, dividendPerShare: 0 }); }}>Отмена</button>}
-                        </div>
-                    </div>
-                    <div className="items-list">
-                        {a.stocks.length === 0 && <div className="empty-state"><div className="empty-icon">📈</div><p>Нет акций/фондов</p></div>}
-                        {a.stocks.map(s => (
-                            <div key={s.id} className="item-card" onClick={() => editStock(s)}>
-                                <div className="item-header">
-                                    <span className="item-name">{s.name}</span>
-                                    <div className="item-actions">
-                                        <button className="btn btn-sm" onClick={e => { e.stopPropagation(); openStockSale(s); }}>Продажа</button>
-                                        <button className="btn-delete-sm" onClick={e => { e.stopPropagation(); deleteStock(s.id); }}>🗑️</button>
-                                    </div>
-                                </div>
-                                <div className="item-details">
-                                    <span>{s.numberOfShares} шт × ${s.costPerShare}</span>
-                                    <strong>${(s.numberOfShares * s.costPerShare).toLocaleString('ru-RU')}</strong>
-                                </div>
-                                {s.dividendPerShare > 0 && <div className="item-details"><span>Дивиденд/акцию</span><strong className="positive-text">${s.dividendPerShare}</strong></div>}
-                            </div>
-                        ))}
-                    </div>
-                </>
+          {editor.category === 'realEstate' && <>
+            <Field label="Описание">
+              <TextInput value={reForm.description} onChange={description => setReForm({ ...reForm, description })} placeholder="Например, дом 3/2" />
+            </Field>
+            <Chips options={REAL_ESTATE_TEMPLATES.map(v => ({ value: v, label: v }))} value={reForm.description} onChange={description => setReForm({ ...reForm, description })} />
+            <FieldRow>
+              <Field label="Стоимость"><MoneyInput value={reForm.cost} onChange={v => setReForm({ ...reForm, cost: v })} /></Field>
+              <Field label="Первый взнос"><MoneyInput value={reForm.downPayment} onChange={v => setReForm({ ...reForm, downPayment: v })} /></Field>
+            </FieldRow>
+            <Field label="Денежный поток в месяц" hint="Отрицательный поток — кнопкой ±">
+              <MoneyInput value={reForm.cashFlow} onChange={v => setReForm({ ...reForm, cashFlow: v })} allowNegative />
+            </Field>
+            <Field label="Кому принадлежит">
+              <Chips
+                options={[{ value: 'current', label: 'Только мне' }, { value: 'other', label: 'Вместе с игроком' }]}
+                value={reForm.owner}
+                onChange={owner => setReForm({ ...reForm, owner, ownershipPercent: owner === 'current' ? 100 : reForm.ownershipPercent === 100 ? 50 : reForm.ownershipPercent })}
+              />
+            </Field>
+            {reForm.owner === 'other' && (
+              <FieldRow>
+                <Field label="Имя совладельца"><TextInput value={reForm.ownerName} onChange={ownerName => setReForm({ ...reForm, ownerName })} placeholder="Игрок" /></Field>
+                <Field label="Моя доля, %"><CountInput value={reForm.ownershipPercent} onChange={v => setReForm({ ...reForm, ownershipPercent: Math.min(100, v) })} placeholder="50" /></Field>
+              </FieldRow>
             )}
+            <KeyValues rows={[
+              { label: 'Ипотека', value: money(Math.max(0, reForm.cost - reForm.downPayment)), tone: 'neg' },
+              { label: 'Мой поток в месяц', value: money(calcRealEstatePlayerShare(reForm.cashFlow, reForm)), tone: toneOf(reForm.cashFlow), strong: true },
+            ]} />
+          </>}
 
-            {/* REAL ESTATE TAB */}
-            {tab === 'realEstate' && (
-                <>
-                    <div className="card form-card asset-form">
-                        <h3>{editReId ? 'Редактировать' : '+ Добавить'} недвижимость</h3>
-                        <div className="form-group">
-                            <label>Описание</label>
-                            <input type="text" value={reForm.description} onChange={e => setReForm({ ...reForm, description: e.target.value })} placeholder="Например: дом 3/2" />
-                            <div className="template-chips">
-                                {REAL_ESTATE_TEMPLATES.map(name => (
-                                    <button key={name} type="button" className="template-chip" onClick={() => setReForm({ ...reForm, description: name })}>{name}</button>
-                                ))}
-                            </div>
-                        </div>
-                        <div className="form-group">
-                            <label>Владелец</label>
-                            <select value={reForm.owner} onChange={e => setReForm({ ...reForm, owner: e.target.value as 'current' | 'other' })}>
-                                <option value="current">Текущий игрок</option>
-                                <option value="other">Другой игрок</option>
-                            </select>
-                        </div>
-                        {reForm.owner === 'other' && (
-                            <div className="form-group"><label>Имя владельца</label><input type="text" value={reForm.ownerName} onChange={e => setReForm({ ...reForm, ownerName: e.target.value })} placeholder="Имя игрока" /></div>
-                        )}
-                        <div className="form-group"><label>Первоначальный взнос</label><input type="number" value={reForm.downPayment || ''} onChange={e => setReForm({ ...reForm, downPayment: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                        <div className="form-group"><label>Стоимость</label><input type="number" value={reForm.cost || ''} onChange={e => setReForm({ ...reForm, cost: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                        <div className="auto-field"><span className="auto-label">Ипотека (остаток)</span><span className="auto-value">${Math.max(0, reForm.cost - reForm.downPayment).toLocaleString('ru-RU')}</span></div>
-                        <div className="form-group"><label>Денежный поток (мес.)</label><input type="number" value={reForm.cashFlow || ''} onChange={e => setReForm({ ...reForm, cashFlow: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                        <div className="form-group">
-                            <label>Доля игрока, %</label>
-                            <input
-                                type="number"
-                                value={reForm.ownershipPercent || ''}
-                                onChange={e => setReForm({ ...reForm, ownershipPercent: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
-                                placeholder="100"
-                                inputMode="numeric"
-                            />
-                        </div>
-                        <div className="form-total">
-                            Доля CF игрока: <strong>${calcRealEstatePlayerShare(reForm.cashFlow, reForm).toLocaleString('ru-RU')}/мес</strong>
-                        </div>
-                        <div className="form-actions">
-                            <button className="btn btn-accent" onClick={saveRe}>{editReId ? 'Сохранить' : 'Добавить'}</button>
-                            {editReId && <button className="btn" onClick={() => { setEditReId(null); setReForm(DEFAULT_RE_FORM); }}>Отмена</button>}
-                        </div>
-                    </div>
-                    <div className="items-list">
-                        {a.realEstate.length === 0 && <div className="empty-state"><div className="empty-icon">🏠</div><p>Нет недвижимости</p></div>}
-                        {a.realEstate.map(r => (
-                            <div key={r.id} className="item-card" onClick={() => editRe(r)}>
-                                {(() => {
-                                    const playerCF = calcRealEstatePlayerShare(r.cashFlow, r);
-                                    const playerCost = calcRealEstatePlayerShare(r.cost, r);
-                                    const percent = r.ownershipPercent ?? 100;
-                                    return (
-                                        <>
-                                <div className="item-header">
-                                    <span className="item-name">{r.description}</span>
-                                    <div className="item-actions">
-                                        <button className="btn btn-sm" onClick={e => { e.stopPropagation(); openRealEstateSale(r); }}>Продажа</button>
-                                        <button className="btn-delete-sm" onClick={e => { e.stopPropagation(); deleteRe(r.id); }}>🗑️</button>
-                                    </div>
-                                </div>
-                                <div className="item-details"><span>Стоимость / доля</span><strong>${playerCost.toLocaleString('ru-RU')} ({percent}%)</strong></div>
-                                <div className="item-details"><span>Взнос / Ипотека</span><strong>${r.downPayment.toLocaleString('ru-RU')} / ${r.mortgage.toLocaleString('ru-RU')}</strong></div>
-                                <div className="item-details"><span>Денежный поток игрока</span><strong className={playerCF >= 0 ? 'positive-text' : 'negative-text'}>${playerCF.toLocaleString('ru-RU')}/мес</strong></div>
-                                {r.owner === 'other' && <div className="item-details"><span>Владелец</span><strong>{r.ownerName || 'Другой игрок'}</strong></div>}
-                                        </>
-                                    );
-                                })()}
-                            </div>
-                        ))}
-                    </div>
-                </>
+          {editor.category === 'business' && <>
+            <Field label="Название">
+              <TextInput value={bizForm.description} onChange={description => setBizForm({ ...bizForm, description })} placeholder="Например, автомойка" />
+            </Field>
+            <Chips options={BUSINESS_TEMPLATES.map(v => ({ value: v, label: v }))} value={bizForm.description} onChange={description => setBizForm({ ...bizForm, description })} />
+            <FieldRow>
+              <Field label="Стоимость"><MoneyInput value={bizForm.cost} onChange={v => setBizForm({ ...bizForm, cost: v })} /></Field>
+              <Field label="Первый взнос"><MoneyInput value={bizForm.downPayment} onChange={v => setBizForm({ ...bizForm, downPayment: v })} /></Field>
+            </FieldRow>
+            <FieldRow>
+              <Field label="Долг"><MoneyInput value={bizForm.liability} onChange={v => setBizForm({ ...bizForm, liability: v })} /></Field>
+              <Field label="Поток в месяц"><MoneyInput value={bizForm.cashFlow} onChange={v => setBizForm({ ...bizForm, cashFlow: v })} allowNegative /></Field>
+            </FieldRow>
+          </>}
+        </Sheet>
+      )}
+
+      {/* ---------- sale ---------- */}
+      {editor?.kind === 'sale' && (() => {
+        const result = saleResult(editor.category, editor.id);
+        if (!result) return null;
+        const isStock = editor.category === 'stocks';
+        const max = isStock ? findStock(editor.id).numberOfShares : 1;
+        return (
+          <Sheet
+            title={`Продать ${result.title}`}
+            subtitle="Долги по активу гасятся из суммы продажи"
+            onClose={close}
+            footer={<>
+              <button type="button" className="btn" onClick={close}>Отмена</button>
+              <button type="button" className="btn btn-accent" onClick={confirmSale}>Продать за {money(result.gross)}</button>
+            </>}
+          >
+            {isStock ? (
+              <FieldRow>
+                <Field label={`Сколько, из ${max}`}><CountInput value={sale.quantity} onChange={v => setSale({ ...sale, quantity: Math.min(max, v) })} /></Field>
+                <Field label="Цена за акцию"><MoneyInput value={sale.price} onChange={v => setSale({ ...sale, price: v })} /></Field>
+              </FieldRow>
+            ) : (
+              <Field label={editor.category === 'realEstate' ? 'Цена продажи моей доли' : 'Цена продажи'}>
+                <MoneyInput value={sale.price} onChange={v => setSale({ ...sale, price: v })} />
+              </Field>
             )}
-
-            {/* BUSINESS TAB */}
-            {tab === 'business' && (
-                <>
-                    <div className="card form-card asset-form">
-                        <h3>{editBizId ? 'Редактировать' : '+ Добавить'} бизнес</h3>
-                        <div className="form-group">
-                            <label>Описание</label>
-                            <input type="text" value={bizForm.description} onChange={e => setBizForm({ ...bizForm, description: e.target.value })} placeholder="Например: Автомойка" />
-                            <div className="template-chips">
-                                {BUSINESS_TEMPLATES.map(name => (
-                                    <button key={name} type="button" className="template-chip" onClick={() => setBizForm({ ...bizForm, description: name })}>{name}</button>
-                                ))}
-                            </div>
-                        </div>
-                        <div className="form-group"><label>Первоначальный взнос</label><input type="number" value={bizForm.downPayment || ''} onChange={e => setBizForm({ ...bizForm, downPayment: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                        <div className="form-group"><label>Стоимость</label><input type="number" value={bizForm.cost || ''} onChange={e => setBizForm({ ...bizForm, cost: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                        <div className="form-group"><label>Долг</label><input type="number" value={bizForm.liability || ''} onChange={e => setBizForm({ ...bizForm, liability: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                        <div className="form-group"><label>Денежный поток (мес.)</label><input type="number" value={bizForm.cashFlow || ''} onChange={e => setBizForm({ ...bizForm, cashFlow: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" /></div>
-                        <div className="form-actions">
-                            <button className="btn btn-accent" onClick={saveBiz}>{editBizId ? 'Сохранить' : 'Добавить'}</button>
-                            {editBizId && <button className="btn" onClick={() => { setEditBizId(null); setBizForm({ description: '', downPayment: 0, cost: 0, liability: 0, cashFlow: 0 }); }}>Отмена</button>}
-                        </div>
-                    </div>
-                    <div className="items-list">
-                        {a.business.length === 0 && <div className="empty-state"><div className="empty-icon">🏢</div><p>Нет бизнесов</p></div>}
-                        {a.business.map(b => (
-                            <div key={b.id} className="item-card" onClick={() => editBiz(b)}>
-                                <div className="item-header">
-                                    <span className="item-name">{b.description}</span>
-                                    <div className="item-actions">
-                                        <button className="btn btn-sm" onClick={e => { e.stopPropagation(); openBusinessSale(b); }}>Продажа</button>
-                                        <button className="btn-delete-sm" onClick={e => { e.stopPropagation(); deleteBiz(b.id); }}>🗑️</button>
-                                    </div>
-                                </div>
-                                <div className="item-details"><span>Стоимость</span><strong>${b.cost.toLocaleString('ru-RU')}</strong></div>
-                                <div className="item-details"><span>Взнос / Долг</span><strong>${b.downPayment.toLocaleString('ru-RU')} / ${b.liability.toLocaleString('ru-RU')}</strong></div>
-                                <div className="item-details"><span>Денежный поток</span><strong className={b.cashFlow >= 0 ? 'positive-text' : 'negative-text'}>${b.cashFlow.toLocaleString('ru-RU')}/мес</strong></div>
-                            </div>
-                        ))}
-                    </div>
-                </>
-            )}
-
-            {sale && (() => {
-                const result = getSaleResult();
-                const isStock = sale.type === 'stock';
-                return (
-                    <div className="confirm-dialog-backdrop" onClick={closeSale} role="presentation">
-                        <div
-                            className="confirm-dialog sale-dialog"
-                            role="dialog"
-                            aria-modal="true"
-                            aria-labelledby="sale-dialog-title"
-                            onClick={event => event.stopPropagation()}
-                        >
-                            <h2 id="sale-dialog-title" className="confirm-dialog-title">Продажа актива</h2>
-                            <p className="confirm-dialog-message">{result.title}</p>
-
-                            {isStock ? (
-                                <>
-                                    <div className="form-group">
-                                        <label>Сколько акций продать</label>
-                                        <input
-                                            type="number"
-                                            value={sale.shares || ''}
-                                            onChange={e => setSale({ ...sale, shares: Number(e.target.value) || 0 })}
-                                            placeholder="0"
-                                            inputMode="numeric"
-                                        />
-                                    </div>
-                                    <div className="form-group">
-                                        <label>Цена продажи за акцию</label>
-                                        <input
-                                            type="number"
-                                            value={sale.pricePerShare || ''}
-                                            onChange={e => setSale({ ...sale, pricePerShare: Number(e.target.value) || 0 })}
-                                            placeholder="0"
-                                            inputMode="numeric"
-                                        />
-                                    </div>
-                                </>
-                            ) : (
-                                <div className="form-group">
-                                    <label>{sale.type === 'realEstate' ? 'Цена продажи вашей доли' : 'Цена продажи бизнеса'}</label>
-                                    <input
-                                        type="number"
-                                        value={sale.salePrice || ''}
-                                        onChange={e => setSale({ ...sale, salePrice: Number(e.target.value) || 0 } as SaleState)}
-                                        placeholder="0"
-                                        inputMode="numeric"
-                                    />
-                                </div>
-                            )}
-
-                            <div className="sale-summary">
-                                <div className="item-details"><span>Сумма продажи</span><strong>${result.gross.toLocaleString('ru-RU')}</strong></div>
-                                <div className="item-details"><span>Минус долги</span><strong>${result.debt.toLocaleString('ru-RU')}</strong></div>
-                                <div className="item-details sale-net"><span>Получишь денег</span><strong className={result.net >= 0 ? 'positive-text' : 'negative-text'}>${result.net.toLocaleString('ru-RU')}</strong></div>
-                            </div>
-
-                            <div className="confirm-dialog-actions">
-                                <button className="btn" onClick={closeSale}>Отмена</button>
-                                <button className="btn btn-accent" onClick={confirmSale}>Продать</button>
-                            </div>
-                        </div>
-                    </div>
-                );
-            })()}
-        </div>
-    );
+            <KeyValues rows={[
+              { label: 'Сумма продажи', value: money(result.gross) },
+              { label: 'Минус долги', value: money(result.debt), tone: result.debt > 0 ? 'neg' : undefined },
+              { label: 'Получите на руки', value: money(result.net), tone: toneOf(result.net), strong: true },
+            ]} />
+          </Sheet>
+        );
+      })()}
+    </div>
+  );
 }
 
 export function AssetsScreen() {
-    const { session } = useGame();
-    if (session.gameVersion === '404') return <Assets404Screen />;
-    return session.gameVersion === '303' ? <Assets303Screen /> : <AssetsLegacyScreen />;
+  const { session } = useGame();
+  if (session.gameVersion === '404') return <Assets404Screen />;
+  if (session.gameVersion === '303') return <Assets303Screen />;
+  return <AssetsLegacyScreen />;
 }

@@ -3,7 +3,7 @@ import type { DiceAnimationStyle, GameSession, GameLogEntry, GameLogType, Person
 import { createDefault303Data, createDefault404Data, createDefaultSession } from './types';
 import { saveSession, loadSession, listSessions, deleteSession } from './db';
 import { generateId } from './utils';
-import { GameContext, type AnimationType } from './GameContextCore';
+import { GameContext, type AnimationType, type NewSessionInit } from './GameContextCore';
 
 const VALID_DICE_ANIMATIONS = ['classic', 'flip', 'shake', 'tumble', 'pulse', 'chaos'] as const;
 
@@ -158,8 +158,16 @@ export function GameProvider({ children }: { children: ReactNode }) {
         if (s) setSession(migrateSession(s));
     }, []);
 
-    const createNewSession = useCallback(() => {
-        const ns = createDefaultSession();
+    const createNewSession = useCallback((init?: NewSessionInit) => {
+        const base = createDefaultSession();
+        const ns: GameSession = init
+            ? {
+                ...base,
+                gameVersion: init.gameVersion,
+                gameVersionLocked: init.gameVersion === '303' || init.gameVersion === '404',
+                profile: { ...base.profile, profession: init.profession, playerColor: init.playerColor },
+            }
+            : base;
         setSession(ns);
         saveSession(ns).then(async () => {
             const all = await listSessions();
@@ -224,7 +232,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
 
     if (!initialized) {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh', color: '#8888aa' }}>
+            <div className="app-loading">
                 Загрузка...
             </div>
         );

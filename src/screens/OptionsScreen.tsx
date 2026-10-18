@@ -3,377 +3,258 @@ import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
 import type { OptionContract, OptionType, ShortSale } from '../types';
 import { generateId } from '../utils';
+import {
+  AddButton, Chips, CountInput, Empty, Field, FieldRow, KeyValues, ListItem, MoneyInput,
+  ScreenHeader, Segmented, Sheet, TextInput, money, signedMoney, toneOf,
+} from '../ui';
 
-const OPTION_TYPE_LABELS: Record<OptionType, string> = {
-    call: '📈 Call (покупка)',
-    put: '📉 Put (продажа)',
-};
+type Tab = 'options' | 'shorts';
+type Editor =
+  | { kind: 'option-form'; id: string | null }
+  | { kind: 'option-view'; id: string }
+  | { kind: 'short-form'; id: string | null }
+  | { kind: 'short-view'; id: string }
+  | { kind: 'exercise-option'; id: string }
+  | { kind: 'exercise-short'; id: string }
+  | null;
 
-const ASSET_NAME_TEMPLATES = ['MYT4U', 'OK4U', 'ON'];
+const TEMPLATES = ['MYT4U', 'OK4U', 'ON'];
+const STATUS_LABEL: Record<OptionContract['status'], string> = { active: 'Активен', exercised: 'Исполнен', expired: 'Истёк' };
 
-type Tab202 = 'options' | 'shorts';
-type ExerciseState =
-    | { kind: 'option'; asset: OptionContract; executionPrice: number }
-    | { kind: 'short'; asset: ShortSale; executionPrice: number }
-    | null;
+const optionPL = (o: OptionContract, price: number) => (o.type === 'call' ? price - o.strikePrice : o.strikePrice - price) * o.quantity;
+const shortPL = (s: ShortSale, price: number) => s.numberOfShares * (s.pricePerShare - price);
 
 export function OptionsScreen() {
-    const { session, updateSession, addLogEntry } = useGame();
-    const confirm = useConfirm();
-    const [tab, setTab] = useState<Tab202>('options');
-    const [exercise, setExercise] = useState<ExerciseState>(null);
+  const { session, updateSession, addLogEntry } = useGame();
+  const confirm = useConfirm();
+  const [tab, setTab] = useState<Tab>('options');
+  const [editor, setEditor] = useState<Editor>(null);
+  const [optForm, setOptForm] = useState({ assetName: '', type: 'call' as OptionType, strikePrice: 0, quantity: 1, expiresInTurns: 3 });
+  const [shortForm, setShortForm] = useState({ assetName: '', numberOfShares: 0, pricePerShare: 0 });
+  const [execPrice, setExecPrice] = useState(0);
+  const close = () => setEditor(null);
 
-    // ---- OPTIONS ----
-    const [optForm, setOptForm] = useState({
-        assetName: '', type: 'call' as OptionType, strikePrice: 0,
-        quantity: 1, expiresInTurns: 3,
-    });
-    const [editOptId, setEditOptId] = useState<string | null>(null);
+  const options = session.options;
+  const shorts = session.shortSales;
+  const active = options.filter(o => o.status === 'active');
+  const openShorts = shorts.filter(s => s.status !== 'exercised');
+  const closedPL = options.reduce((sum, o) => sum + (o.status === 'exercised' && o.executionPrice !== undefined ? optionPL(o, o.executionPrice) : 0), 0)
+    + shorts.reduce((sum, s) => sum + (s.status === 'exercised' && s.executionPrice !== undefined ? shortPL(s, s.executionPrice) : 0), 0);
 
-    const saveOption = () => {
-        if (!optForm.assetName.trim()) return;
-        updateSession(prev => {
-            const opts = [...prev.options];
-            if (editOptId) {
-                const idx = opts.findIndex(o => o.id === editOptId);
-                if (idx >= 0) opts[idx] = { ...optForm, id: editOptId, status: opts[idx].status, executionPrice: opts[idx].executionPrice };
-            } else {
-                opts.push({ ...optForm, id: generateId(), status: 'active' });
-            }
-            return { ...prev, options: opts };
-        });
-        resetOptForm();
-        addLogEntry({
-            type: 'option',
-            message: `${editOptId ? 'Изменён' : 'Добавлен'} опцион ${optForm.type} «${optForm.assetName}»`,
-            details: `Strike: $${optForm.strikePrice}, контрактов: ${optForm.quantity}`,
-        });
-    };
+  const openOptionForm = (id: string | null) => {
+    const o = id ? options.find(x => x.id === id) : null;
+    setOptForm(o ? { assetName: o.assetName, type: o.type, strikePrice: o.strikePrice, quantity: o.quantity, expiresInTurns: o.expiresInTurns } : { assetName: '', type: 'call', strikePrice: 0, quantity: 1, expiresInTurns: 3 });
+    setEditor({ kind: 'option-form', id });
+  };
+  const openShortForm = (id: string | null) => {
+    const s = id ? shorts.find(x => x.id === id) : null;
+    setShortForm(s ? { assetName: s.assetName, numberOfShares: s.numberOfShares, pricePerShare: s.pricePerShare } : { assetName: '', numberOfShares: 0, pricePerShare: 0 });
+    setEditor({ kind: 'short-form', id });
+  };
 
-    const resetOptForm = () => {
-        setOptForm({ assetName: '', type: 'call', strikePrice: 0, quantity: 1, expiresInTurns: 3 });
-        setEditOptId(null);
-    };
+  const saveOption = (id: string | null) => {
+    if (!optForm.assetName.trim()) return;
+    updateSession(prev => ({
+      ...prev,
+      options: id
+        ? prev.options.map(o => o.id === id ? { ...o, ...optForm } : o)
+        : [...prev.options, { ...optForm, id: generateId(), status: 'active' }],
+    }));
+    addLogEntry({ type: 'option', message: `${id ? 'Изменён' : 'Куплен'} опцион ${optForm.type} «${optForm.assetName}»`, details: `Strike ${money(optForm.strikePrice)}, контрактов ${optForm.quantity}` });
+    close();
+  };
 
-    const editOption = (o: OptionContract) => {
-        setOptForm({ assetName: o.assetName, type: o.type, strikePrice: o.strikePrice, quantity: o.quantity, expiresInTurns: o.expiresInTurns });
-        setEditOptId(o.id);
-    };
+  const saveShort = (id: string | null) => {
+    if (!shortForm.assetName.trim()) return;
+    updateSession(prev => ({
+      ...prev,
+      shortSales: id
+        ? prev.shortSales.map(s => s.id === id ? { ...s, ...shortForm } : s)
+        : [...prev.shortSales, { ...shortForm, id: generateId(), status: 'active' }],
+    }));
+    addLogEntry({ type: 'short', message: `${id ? 'Изменена' : 'Открыта'} короткая продажа «${shortForm.assetName}»`, details: `${shortForm.numberOfShares} шт × ${money(shortForm.pricePerShare)}` });
+    close();
+  };
 
-    const deleteOption = async (id: string) => {
-        if (!await confirm({ message: 'Удалить этот опцион?', confirmText: 'Удалить', tone: 'danger' })) return;
-        const opt = session.options.find(o => o.id === id);
-        updateSession(prev => ({ ...prev, options: prev.options.filter(o => o.id !== id) }));
-        if (opt) addLogEntry({ type: 'option', message: `Удалён опцион ${opt.type} «${opt.assetName}»` });
-        if (editOptId === id) resetOptForm();
-    };
+  const removeItem = async (kind: 'option' | 'short', id: string) => {
+    if (!await confirm({ title: 'Удалить запись?', message: 'Запись исчезнет без расчёта результата.', confirmText: 'Удалить', tone: 'danger' })) return;
+    updateSession(prev => kind === 'option'
+      ? { ...prev, options: prev.options.filter(o => o.id !== id) }
+      : { ...prev, shortSales: prev.shortSales.filter(s => s.id !== id) });
+    addLogEntry({ type: kind, message: kind === 'option' ? 'Удалён опцион' : 'Удалена короткая продажа' });
+    close();
+  };
 
-    const setOptionExpired = (id: string) => {
-        const opt = session.options.find(o => o.id === id);
-        updateSession(prev => ({
-            ...prev,
-            options: prev.options.map(o => o.id === id ? { ...o, status: 'expired' } : o),
-        }));
-        if (opt) addLogEntry({ type: 'option', message: `Опцион «${opt.assetName}»: истёк` });
-    };
+  const expire = (id: string) => {
+    const o = options.find(x => x.id === id);
+    updateSession(prev => ({ ...prev, options: prev.options.map(x => x.id === id ? { ...x, status: 'expired' } : x) }));
+    if (o) addLogEntry({ type: 'option', message: `Опцион «${o.assetName}» истёк` });
+    close();
+  };
 
-    // ---- SHORT SALES ----
-    const [shortForm, setShortForm] = useState({
-        assetName: '', numberOfShares: 0, pricePerShare: 0,
-    });
-    const [editShortId, setEditShortId] = useState<string | null>(null);
+  const exercise = () => {
+    if (editor?.kind === 'exercise-option') {
+      const o = options.find(x => x.id === editor.id); if (!o) return;
+      updateSession(prev => ({ ...prev, options: prev.options.map(x => x.id === o.id ? { ...x, status: 'exercised', executionPrice: execPrice } : x) }));
+      addLogEntry({ type: 'option', message: `Опцион «${o.assetName}» исполнен`, details: `Цена ${money(execPrice)}, результат ${signedMoney(optionPL(o, execPrice))}` });
+    }
+    if (editor?.kind === 'exercise-short') {
+      const s = shorts.find(x => x.id === editor.id); if (!s) return;
+      updateSession(prev => ({ ...prev, shortSales: prev.shortSales.map(x => x.id === s.id ? { ...x, status: 'exercised', executionPrice: execPrice } : x) }));
+      addLogEntry({ type: 'short', message: `Короткая продажа «${s.assetName}» закрыта`, details: `Цена ${money(execPrice)}, результат ${signedMoney(shortPL(s, execPrice))}` });
+    }
+    close();
+  };
 
-    const saveShort = () => {
-        if (!shortForm.assetName.trim()) return;
-        updateSession(prev => {
-            const shorts = [...prev.shortSales];
-            if (editShortId) {
-                const idx = shorts.findIndex(s => s.id === editShortId);
-                if (idx >= 0) shorts[idx] = { ...shortForm, id: editShortId, status: shorts[idx].status ?? 'active', executionPrice: shorts[idx].executionPrice };
-            } else {
-                shorts.push({ ...shortForm, id: generateId(), status: 'active' });
-            }
-            return { ...prev, shortSales: shorts };
-        });
-        resetShortForm();
-        addLogEntry({
-            type: 'short',
-            message: `${editShortId ? 'Изменена' : 'Добавлена'} короткая продажа «${shortForm.assetName}»`,
-            details: `${shortForm.numberOfShares} шт × $${shortForm.pricePerShare} при открытии`,
-        });
-    };
+  return (
+    <div className="screen screen-assets">
+      <ScreenHeader title="Опционы и шорты" subtitle={<>Закрытые сделки принесли <b className={closedPL < 0 ? 't-neg' : 't-pos'}>{signedMoney(closedPL)}</b></>} />
 
-    const resetShortForm = () => {
-        setShortForm({ assetName: '', numberOfShares: 0, pricePerShare: 0 });
-        setEditShortId(null);
-    };
+      <Segmented value={tab} onChange={setTab} options={[
+        { value: 'options', label: 'Опционы', count: active.length },
+        { value: 'shorts', label: 'Короткие продажи', count: openShorts.length },
+      ]} />
 
-    const editShort = (s: ShortSale) => {
-        setShortForm({ assetName: s.assetName, numberOfShares: s.numberOfShares, pricePerShare: s.pricePerShare });
-        setEditShortId(s.id);
-    };
-
-    const deleteShort = async (id: string) => {
-        if (!await confirm({ message: 'Удалить эту короткую продажу?', confirmText: 'Удалить', tone: 'danger' })) return;
-        const sh = session.shortSales.find(s => s.id === id);
-        updateSession(prev => ({ ...prev, shortSales: prev.shortSales.filter(s => s.id !== id) }));
-        if (sh) addLogEntry({ type: 'short', message: `Удалена короткая продажа «${sh.assetName}»` });
-        if (editShortId === id) resetShortForm();
-    };
-
-    const optionPL = (asset: OptionContract, executionPrice: number) => {
-        const diff = asset.type === 'call'
-            ? executionPrice - asset.strikePrice
-            : asset.strikePrice - executionPrice;
-        return diff * asset.quantity;
-    };
-
-    const shortPL = (asset: ShortSale, executionPrice: number) => (
-        asset.numberOfShares * (asset.pricePerShare - executionPrice)
-    );
-
-    const confirmExercise = () => {
-        if (!exercise) return;
-        if (exercise.kind === 'option') {
-            const pl = optionPL(exercise.asset, exercise.executionPrice);
-            updateSession(prev => ({
-                ...prev,
-                options: prev.options.map(option => option.id === exercise.asset.id
-                    ? { ...option, status: 'exercised', executionPrice: exercise.executionPrice }
-                    : option),
-            }));
-            addLogEntry({
-                type: 'option',
-                message: `Опцион «${exercise.asset.assetName}» исполнен`,
-                details: `Цена исполнения: $${exercise.executionPrice}, результат: ${pl >= 0 ? '+' : ''}$${pl.toLocaleString('ru-RU')}`,
-            });
-        } else {
-            const pl = shortPL(exercise.asset, exercise.executionPrice);
-            updateSession(prev => ({
-                ...prev,
-                shortSales: prev.shortSales.map(short => short.id === exercise.asset.id
-                    ? { ...short, status: 'exercised', executionPrice: exercise.executionPrice }
-                    : short),
-            }));
-            addLogEntry({
-                type: 'short',
-                message: `Короткая продажа «${exercise.asset.assetName}» исполнена`,
-                details: `Цена исполнения: $${exercise.executionPrice}, результат: ${pl >= 0 ? '+' : ''}$${pl.toLocaleString('ru-RU')}`,
-            });
-        }
-        setExercise(null);
-    };
-
-    // Summaries
-    const activeOptions = session.options.filter(o => o.status === 'active');
-    const exercisedShortPL = session.shortSales.reduce((s, sh) => s + (sh.status === 'exercised' && sh.executionPrice !== undefined ? shortPL(sh, sh.executionPrice) : 0), 0);
-
-    return (
-        <div className="screen">
-            <div className="screen-header">
-                <h1>📋 Cashflow 202</h1>
-            </div>
-
-            {/* Summary */}
-            <div className="summary-grid">
-                <div className="summary-card">
-                    <div className="summary-label">Активных опционов</div>
-                    <div className="summary-value">{activeOptions.length}</div>
-                </div>
-                <div className="summary-card">
-                    <div className="summary-label">Коротких продаж</div>
-                    <div className="summary-value">{session.shortSales.length}</div>
-                </div>
-                <div className={`summary-card ${exercisedShortPL >= 0 ? 'positive' : 'negative'}`}>
-                    <div className="summary-label">P&L исполненных коротких</div>
-                    <div className="summary-value">${exercisedShortPL.toLocaleString('ru-RU')}</div>
-                </div>
-            </div>
-
-            {/* Tabs */}
-            <div className="asset-tabs">
-                <button className={`asset-tab ${tab === 'options' ? 'active' : ''}`} onClick={() => setTab('options')}>
-                    📜 Опционы ({session.options.length})
-                </button>
-                <button className={`asset-tab ${tab === 'shorts' ? 'active' : ''}`} onClick={() => setTab('shorts')}>
-                    📉 Короткие продажи ({session.shortSales.length})
-                </button>
-            </div>
-
-            {/* OPTIONS TAB */}
-            {tab === 'options' && (
-                <>
-                    <div className="card form-card">
-                        <h3>{editOptId ? 'Редактировать' : '+ Добавить'} опцион</h3>
-
-                        <div className="form-group">
-                            <label>Актив</label>
-                            <input type="text" value={optForm.assetName} onChange={e => setOptForm({ ...optForm, assetName: e.target.value })} placeholder="Например: MYT4U" list="asset-name-templates" />
-                            <div className="template-chips">
-                                {ASSET_NAME_TEMPLATES.map(name => (
-                                    <button key={name} type="button" className="template-chip" onClick={() => setOptForm({ ...optForm, assetName: name })}>{name}</button>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="form-group">
-                            <label>Тип опциона</label>
-                            <select value={optForm.type} onChange={e => setOptForm({ ...optForm, type: e.target.value as OptionType })}>
-                                <option value="call">Call (право купить)</option>
-                                <option value="put">Put (право продать)</option>
-                            </select>
-                        </div>
-
-                        <div className="form-group">
-                            <label>Цена исполнения (Strike)</label>
-                            <input type="number" value={optForm.strikePrice || ''} onChange={e => setOptForm({ ...optForm, strikePrice: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" />
-                        </div>
-
-                        <div className="form-row">
-                            <div className="form-group">
-                                <label>Кол-во контрактов</label>
-                                <input type="number" value={optForm.quantity || ''} onChange={e => setOptForm({ ...optForm, quantity: Number(e.target.value) || 0 })} placeholder="1" inputMode="numeric" />
-                            </div>
-                            <div className="form-group">
-                                <label>Истекает через (кругов)</label>
-                                <input type="number" value={optForm.expiresInTurns || ''} onChange={e => setOptForm({ ...optForm, expiresInTurns: Number(e.target.value) || 0 })} placeholder="3" inputMode="numeric" />
-                            </div>
-                        </div>
-
-                        <div className="form-actions">
-                            <button className="btn btn-accent" onClick={saveOption}>{editOptId ? 'Сохранить' : 'Добавить'}</button>
-                            {editOptId && <button className="btn" onClick={resetOptForm}>Отмена</button>}
-                        </div>
-                    </div>
-
-                    <div className="items-list">
-                        {session.options.length === 0 && (
-                            <div className="empty-state"><div className="empty-icon">📜</div><p>Нет опционов</p></div>
-                        )}
-                        {session.options.map(o => (
-                            <div key={o.id} className={`item-card ${o.status !== 'active' ? 'item-inactive' : ''}`} onClick={() => editOption(o)}>
-                                <div className="item-header">
-                                    <span className="item-name">{OPTION_TYPE_LABELS[o.type]} — {o.assetName}</span>
-                                    <button className="btn-delete-sm" onClick={e => { e.stopPropagation(); deleteOption(o.id); }}>🗑️</button>
-                                </div>
-                                <div className="item-details">
-                                    <span>Strike: ${o.strikePrice}</span>
-                                    <strong>{o.quantity} контрактов</strong>
-                                </div>
-                                <div className="item-details">
-                                    <span className="turn-dots" aria-label={`Осталось кругов: ${o.expiresInTurns}`}>
-                                        {Array.from({ length: Math.max(0, o.expiresInTurns) }).map((_, index) => <i key={index} />)}
-                                    </span>
-                                    <span className={`status-badge status-${o.status}`}>
-                                        {o.status === 'active' ? '🟢 Активный' : o.status === 'exercised' ? '✅ Исполнен' : '⏰ Истёк'}
-                                    </span>
-                                </div>
-                                {o.status === 'exercised' && o.executionPrice !== undefined && (
-                                    <div className="item-details"><span>Результат</span><strong className={optionPL(o, o.executionPrice) >= 0 ? 'positive-text' : 'negative-text'}>{optionPL(o, o.executionPrice) >= 0 ? '+' : ''}${optionPL(o, o.executionPrice).toLocaleString('ru-RU')}</strong></div>
-                                )}
-                                {o.status === 'active' && (
-                                    <div className="option-actions" onClick={e => e.stopPropagation()}>
-                                        <button className="btn btn-sm" onClick={() => setExercise({ kind: 'option', asset: o, executionPrice: o.strikePrice })}>✅ Исполнить</button>
-                                        <button className="btn btn-sm" onClick={() => setOptionExpired(o.id)}>⏰ Истёк</button>
-                                    </div>
-                                )}
-                            </div>
-                        ))}
-                    </div>
-                </>
-            )}
-
-            {/* SHORT SALES TAB */}
-            {tab === 'shorts' && (
-                <>
-                    <div className="card form-card">
-                        <h3>{editShortId ? 'Редактировать' : '+ Добавить'} короткую продажу</h3>
-
-                        <div className="form-group">
-                            <label>Актив</label>
-                            <input type="text" value={shortForm.assetName} onChange={e => setShortForm({ ...shortForm, assetName: e.target.value })} placeholder="Название акции" list="asset-name-templates" />
-                            <div className="template-chips">
-                                {ASSET_NAME_TEMPLATES.map(name => (
-                                    <button key={name} type="button" className="template-chip" onClick={() => setShortForm({ ...shortForm, assetName: name })}>{name}</button>
-                                ))}
-                            </div>
-                        </div>
-
-                        <div className="form-group">
-                            <label>Кол-во акций</label>
-                            <input type="number" value={shortForm.numberOfShares || ''} onChange={e => setShortForm({ ...shortForm, numberOfShares: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" />
-                        </div>
-
-                        <div className="form-row">
-                            <div className="form-group">
-                                <label>Цена открытия короткой продажи</label>
-                                <input type="number" value={shortForm.pricePerShare || ''} onChange={e => setShortForm({ ...shortForm, pricePerShare: Number(e.target.value) || 0 })} placeholder="0" inputMode="numeric" />
-                            </div>
-                        </div>
-
-                        <div className="form-actions">
-                            <button className="btn btn-accent" onClick={saveShort}>{editShortId ? 'Сохранить' : 'Добавить'}</button>
-                            {editShortId && <button className="btn" onClick={resetShortForm}>Отмена</button>}
-                        </div>
-                    </div>
-
-                    <div className="items-list">
-                        {session.shortSales.length === 0 && (
-                            <div className="empty-state"><div className="empty-icon">📉</div><p>Нет коротких продаж</p></div>
-                        )}
-                        {session.shortSales.map(sh => {
-                            const isExercised = sh.status === 'exercised' && sh.executionPrice !== undefined;
-                            const pl = isExercised ? shortPL(sh, sh.executionPrice ?? 0) : 0;
-                            return (
-                                <div key={sh.id} className="item-card" onClick={() => editShort(sh)}>
-                                    <div className="item-header">
-                                        <span className="item-name">📉 {sh.assetName}</span>
-                                        <button className="btn-delete-sm" onClick={e => { e.stopPropagation(); deleteShort(sh.id); }}>🗑️</button>
-                                    </div>
-                                    <div className="item-details">
-                                        <span>{sh.numberOfShares} шт × ${sh.pricePerShare}</span>
-                                        <strong>${(sh.numberOfShares * sh.pricePerShare).toLocaleString('ru-RU')}</strong>
-                                    </div>
-                                    {isExercised ? (
-                                        <div className="item-details">
-                                            <span>Цена исполнения: ${sh.executionPrice}</span>
-                                            <strong className={pl >= 0 ? 'positive-text' : 'negative-text'}>P&L: {pl >= 0 ? '+' : ''}${pl.toLocaleString('ru-RU')}</strong>
-                                        </div>
-                                    ) : (
-                                        <div className="option-actions" onClick={e => e.stopPropagation()}>
-                                            <button className="btn btn-sm" onClick={() => setExercise({ kind: 'short', asset: sh, executionPrice: sh.pricePerShare })}>Исполнить</button>
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                </>
-            )}
-            {exercise && (() => {
-                const result = exercise.kind === 'option'
-                    ? optionPL(exercise.asset, exercise.executionPrice)
-                    : shortPL(exercise.asset, exercise.executionPrice);
-                return (
-                    <div className="confirm-dialog-backdrop" onClick={() => setExercise(null)} role="presentation">
-                        <div className="confirm-dialog sale-dialog" role="dialog" aria-modal="true" onClick={event => event.stopPropagation()}>
-                            <h2 className="confirm-dialog-title">Исполнение</h2>
-                            <p className="confirm-dialog-message">{exercise.kind === 'option' ? exercise.asset.assetName : exercise.asset.assetName}</p>
-                            <div className="form-group">
-                                <label>Цена исполнения</label>
-                                <input type="number" value={exercise.executionPrice || ''} onChange={event => setExercise({ ...exercise, executionPrice: Number(event.target.value) || 0 } as ExerciseState)} placeholder="0" inputMode="numeric" />
-                            </div>
-                            <div className="sale-summary">
-                                <div className="item-details"><span>Результат</span><strong className={result >= 0 ? 'positive-text' : 'negative-text'}>{result >= 0 ? '+' : ''}${result.toLocaleString('ru-RU')}</strong></div>
-                            </div>
-                            <div className="confirm-dialog-actions">
-                                <button className="btn" onClick={() => setExercise(null)}>Отмена</button>
-                                <button className="btn btn-accent" onClick={confirmExercise}>Исполнить</button>
-                            </div>
-                        </div>
-                    </div>
-                );
-            })()}
+      {tab === 'options' && <>
+        <AddButton onClick={() => openOptionForm(null)}>Купить опцион</AddButton>
+        <p className="hint-line">Срок активных опционов уменьшается на круг при каждом броске кубика.</p>
+        <div className="list">
+          {options.length === 0 ? <Empty title="Опционов нет" text="Call — право купить по цене strike, put — право продать." /> : options.map(o => (
+            <ListItem
+              key={o.id}
+              muted={o.status !== 'active'}
+              title={<>{o.assetName} <span className={`tag tag-${o.type}`}>{o.type}</span></>}
+              meta={o.status === 'active' ? `Strike ${money(o.strikePrice)}, осталось ${o.expiresInTurns} кр.` : STATUS_LABEL[o.status]}
+              value={o.status === 'exercised' && o.executionPrice !== undefined ? signedMoney(optionPL(o, o.executionPrice)) : `${o.quantity} шт`}
+              valueTone={o.status === 'exercised' && o.executionPrice !== undefined ? toneOf(optionPL(o, o.executionPrice)) : undefined}
+              sub={o.status === 'active' ? <span className="turn-dots">{Array.from({ length: Math.min(8, Math.max(0, o.expiresInTurns)) }).map((_, i) => <i key={i} />)}</span> : undefined}
+              onClick={() => setEditor({ kind: 'option-view', id: o.id })}
+            />
+          ))}
         </div>
-    );
+      </>}
+
+      {tab === 'shorts' && <>
+        <AddButton onClick={() => openShortForm(null)}>Открыть короткую продажу</AddButton>
+        <div className="list">
+          {shorts.length === 0 ? <Empty title="Коротких продаж нет" text="Зарабатываете, если цена акции упадёт ниже цены открытия." /> : shorts.map(s => {
+            const done = s.status === 'exercised' && s.executionPrice !== undefined;
+            const pl = done ? shortPL(s, s.executionPrice ?? 0) : 0;
+            return (
+              <ListItem
+                key={s.id}
+                muted={done}
+                title={s.assetName}
+                meta={done ? `Закрыта по ${money(s.executionPrice ?? 0)}` : `${s.numberOfShares} шт по ${money(s.pricePerShare)}`}
+                value={done ? signedMoney(pl) : money(s.numberOfShares * s.pricePerShare)}
+                valueTone={done ? toneOf(pl) : undefined}
+                onClick={() => setEditor({ kind: 'short-view', id: s.id })}
+              />
+            );
+          })}
+        </div>
+      </>}
+
+      {editor?.kind === 'option-view' && (() => {
+        const o = options.find(x => x.id === editor.id); if (!o) return null;
+        return (
+          <Sheet title={`${o.assetName}, ${o.type}`} subtitle={STATUS_LABEL[o.status]} onClose={close}
+            footer={<>
+              <button type="button" className="btn btn-danger-ghost" onClick={() => removeItem('option', o.id)}>Удалить</button>
+              <button type="button" className="btn" onClick={() => openOptionForm(o.id)}>Изменить</button>
+              {o.status === 'active' && <>
+                <button type="button" className="btn" onClick={() => expire(o.id)}>Истёк</button>
+                <button type="button" className="btn btn-accent" onClick={() => { setExecPrice(o.strikePrice); setEditor({ kind: 'exercise-option', id: o.id }); }}>Исполнить</button>
+              </>}
+            </>}
+          >
+            <KeyValues rows={[
+              { label: 'Тип', value: o.type === 'call' ? 'Call — право купить' : 'Put — право продать' },
+              { label: 'Strike', value: money(o.strikePrice) },
+              { label: 'Контрактов', value: String(o.quantity) },
+              { label: 'Осталось кругов', value: String(o.expiresInTurns) },
+              ...(o.status === 'exercised' && o.executionPrice !== undefined ? [{ label: 'Результат', value: signedMoney(optionPL(o, o.executionPrice)), tone: toneOf(optionPL(o, o.executionPrice)), strong: true }] : []),
+            ]} />
+          </Sheet>
+        );
+      })()}
+
+      {editor?.kind === 'short-view' && (() => {
+        const s = shorts.find(x => x.id === editor.id); if (!s) return null;
+        const done = s.status === 'exercised';
+        return (
+          <Sheet title={s.assetName} subtitle={done ? 'Закрыта' : 'Открыта'} onClose={close}
+            footer={<>
+              <button type="button" className="btn btn-danger-ghost" onClick={() => removeItem('short', s.id)}>Удалить</button>
+              <button type="button" className="btn" onClick={() => openShortForm(s.id)}>Изменить</button>
+              {!done && <button type="button" className="btn btn-accent" onClick={() => { setExecPrice(s.pricePerShare); setEditor({ kind: 'exercise-short', id: s.id }); }}>Закрыть</button>}
+            </>}
+          >
+            <KeyValues rows={[
+              { label: 'Акций', value: String(s.numberOfShares) },
+              { label: 'Цена открытия', value: money(s.pricePerShare) },
+              ...(done && s.executionPrice !== undefined ? [
+                { label: 'Цена закрытия', value: money(s.executionPrice) },
+                { label: 'Результат', value: signedMoney(shortPL(s, s.executionPrice)), tone: toneOf(shortPL(s, s.executionPrice)), strong: true },
+              ] : []),
+            ]} />
+          </Sheet>
+        );
+      })()}
+
+      {editor?.kind === 'option-form' && (
+        <Sheet title={editor.id ? 'Изменить опцион' : 'Купить опцион'} onClose={close}
+          footer={<>
+            <button type="button" className="btn" onClick={close}>Отмена</button>
+            <button type="button" className="btn btn-accent" onClick={() => saveOption(editor.id)}>{editor.id ? 'Сохранить' : 'Добавить'}</button>
+          </>}
+        >
+          <Field label="Актив"><TextInput value={optForm.assetName} onChange={assetName => setOptForm({ ...optForm, assetName })} placeholder="MYT4U" list="asset-name-templates" /></Field>
+          <Chips options={TEMPLATES.map(v => ({ value: v, label: v }))} value={optForm.assetName} onChange={assetName => setOptForm({ ...optForm, assetName })} />
+          <Field label="Тип">
+            <Chips options={[{ value: 'call', label: 'Call — купить' }, { value: 'put', label: 'Put — продать' }]} value={optForm.type} onChange={type => setOptForm({ ...optForm, type })} />
+          </Field>
+          <Field label="Цена исполнения (strike)"><MoneyInput value={optForm.strikePrice} onChange={strikePrice => setOptForm({ ...optForm, strikePrice })} /></Field>
+          <FieldRow>
+            <Field label="Контрактов"><CountInput value={optForm.quantity} onChange={quantity => setOptForm({ ...optForm, quantity })} placeholder="1" /></Field>
+            <Field label="Истекает через, кругов"><CountInput value={optForm.expiresInTurns} onChange={expiresInTurns => setOptForm({ ...optForm, expiresInTurns })} placeholder="3" /></Field>
+          </FieldRow>
+        </Sheet>
+      )}
+
+      {editor?.kind === 'short-form' && (
+        <Sheet title={editor.id ? 'Изменить короткую продажу' : 'Открыть короткую продажу'} onClose={close}
+          footer={<>
+            <button type="button" className="btn" onClick={close}>Отмена</button>
+            <button type="button" className="btn btn-accent" onClick={() => saveShort(editor.id)}>{editor.id ? 'Сохранить' : 'Открыть'}</button>
+          </>}
+        >
+          <Field label="Акция"><TextInput value={shortForm.assetName} onChange={assetName => setShortForm({ ...shortForm, assetName })} placeholder="MYT4U" list="asset-name-templates" /></Field>
+          <Chips options={TEMPLATES.map(v => ({ value: v, label: v }))} value={shortForm.assetName} onChange={assetName => setShortForm({ ...shortForm, assetName })} />
+          <FieldRow>
+            <Field label="Акций"><CountInput value={shortForm.numberOfShares} onChange={numberOfShares => setShortForm({ ...shortForm, numberOfShares })} /></Field>
+            <Field label="Цена открытия"><MoneyInput value={shortForm.pricePerShare} onChange={pricePerShare => setShortForm({ ...shortForm, pricePerShare })} /></Field>
+          </FieldRow>
+        </Sheet>
+      )}
+
+      {(editor?.kind === 'exercise-option' || editor?.kind === 'exercise-short') && (() => {
+        const isOption = editor.kind === 'exercise-option';
+        const o = isOption ? options.find(x => x.id === editor.id) : null;
+        const s = !isOption ? shorts.find(x => x.id === editor.id) : null;
+        const pl = o ? optionPL(o, execPrice) : s ? shortPL(s, execPrice) : 0;
+        return (
+          <Sheet title={isOption ? 'Исполнить опцион' : 'Закрыть короткую продажу'} subtitle={o?.assetName ?? s?.assetName} onClose={close}
+            footer={<>
+              <button type="button" className="btn" onClick={close}>Отмена</button>
+              <button type="button" className="btn btn-accent" onClick={exercise}>{isOption ? 'Исполнить' : 'Закрыть'}</button>
+            </>}
+          >
+            <Field label="Текущая цена акции"><MoneyInput value={execPrice} onChange={setExecPrice} /></Field>
+            <KeyValues rows={[{ label: 'Результат', value: signedMoney(pl), tone: toneOf(pl), strong: true }]} />
+          </Sheet>
+        );
+      })()}
+    </div>
+  );
 }

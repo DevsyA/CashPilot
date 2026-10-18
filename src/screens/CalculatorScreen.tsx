@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ScreenHeader } from '../ui';
 
 function normalizeExpression(value: string): string {
   return value.replace(/,/g, '.').replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
@@ -119,7 +120,7 @@ export function CalculatorScreen() {
 
   return (
     <div className="screen calculator-screen">
-      <div className="screen-header"><h1>🧮 Калькулятор</h1></div>
+      <ScreenHeader title="Калькулятор" subtitle="Для сделок, процентов и сдачи" />
       <div className="calculator-panel">
         <div className="calculator-display">
           <input value={displayValue} onChange={event => setExpression(event.target.value)} onFocus={event => event.currentTarget.select()} inputMode="decimal" aria-label="Выражение" />

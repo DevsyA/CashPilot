@@ -20,7 +20,7 @@ export function Animations({ type }: Props) {
         canvas.width = window.innerWidth;
         canvas.height = window.innerHeight;
 
-        const colors = ['#14b8a6', '#5eead4', '#22c55e', '#facc15', '#f87171', '#38bdf8', '#fb7185'];
+        const colors = ['#e0b04f', '#f3d58a', '#63c98f', '#9fe0b8', '#ee7b63', '#7fb7e6', '#e9efe8'];
         const particles: { x: number; y: number; w: number; h: number; vx: number; vy: number; color: string; rot: number; vr: number }[] = [];
 
         for (let i = 0; i < 260; i++) {
