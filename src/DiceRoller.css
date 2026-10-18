@@ -4,18 +4,18 @@
 
 .dice-fab {
     position: fixed;
-    bottom: 80px;
-    right: 16px;
+    bottom: calc(78px + env(safe-area-inset-bottom, 0px));
+    right: max(14px, env(safe-area-inset-right, 0px));
     width: 56px;
     height: 56px;
     border-radius: 50%;
-    background: linear-gradient(135deg, #6c5ce7, #a855f7);
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #020617));
     border: none;
     font-size: 28px;
     cursor: pointer;
     box-shadow:
-        0 4px 14px rgba(108, 92, 231, 0.4),
-        0 0 20px rgba(108, 92, 231, 0.2);
+        0 14px 26px rgba(15, 118, 110, 0.26),
+        0 0 0 1px rgba(255,255,255,0.5) inset;
     z-index: 100;
     transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
     -webkit-tap-highlight-color: transparent;
@@ -33,28 +33,26 @@
     opacity: 0.6;
 }
 
-/* ========================= */
-/*       DICE PANEL          */
-/* ========================= */
-
 .dice-panel {
     position: fixed;
-    bottom: 70px;
-    right: 10px;
-    left: 10px;
-    max-width: 380px;
-    margin-left: auto;
-    background: rgba(20, 20, 40, 0.97);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border: 1px solid rgba(108, 92, 231, 0.3);
-    border-radius: 20px;
+    right: max(10px, env(safe-area-inset-right, 0px));
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+    left: max(10px, env(safe-area-inset-left, 0px));
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - 98px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    margin-left: 0;
+    overflow-y: auto;
+    background: rgba(10, 16, 27, 0.96);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
     padding: 20px;
     z-index: 99;
     box-shadow:
-        0 20px 60px rgba(0, 0, 0, 0.5),
-        0 0 40px rgba(108, 92, 231, 0.15),
-        inset 0 1px 0 rgba(255, 255, 255, 0.05);
+        0 24px 70px rgba(0, 0, 0, 0.5),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
     animation: panelSlideUp 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
@@ -74,50 +72,54 @@
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 12px;
     margin-bottom: 14px;
 }
 
 .dice-panel-header h3 {
     margin: 0;
     font-size: 18px;
-    color: #fff;
+    line-height: 1.25;
+    color: var(--text-primary);
 }
 
 .dice-close {
-    background: rgba(255, 255, 255, 0.08);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.06);
     border: none;
-    color: #888;
+    color: var(--text-secondary);
     font-size: 18px;
     width: 32px;
     height: 32px;
-    border-radius: 50%;
+    border-radius: 8px;
     cursor: pointer;
     font-family: inherit;
     transition: all 0.2s;
 }
 
 .dice-close:hover {
-    background: rgba(255, 255, 255, 0.15);
-    color: #fff;
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary);
 }
-
-/* ========================= */
-/*    DICE COUNT SELECTOR    */
-/* ========================= */
 
 .dice-count-selector {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     margin-bottom: 16px;
 }
 
 .dice-count-btn {
-    flex: 1;
+    flex: 1 1 96px;
+    min-height: 42px;
     padding: 10px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    color: rgba(255, 255, 255, 0.5);
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    color: var(--text-secondary);
     font-size: 14px;
     font-weight: 600;
     font-family: inherit;
@@ -127,17 +129,14 @@
 }
 
 .dice-count-btn.active {
-    background: rgba(108, 92, 231, 0.2);
-    border-color: rgba(108, 92, 231, 0.5);
-    color: #a78bfa;
-    box-shadow: 0 0 10px rgba(108, 92, 231, 0.2);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+    color: var(--accent-light);
+    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
-/* ========================= */
-/*       DICE ARENA          */
-/* ========================= */
-
 .dice-arena {
+    position: relative;
     display: flex;
     justify-content: center;
     align-items: center;
@@ -150,31 +149,29 @@
     gap: 12px;
     justify-content: center;
     flex-wrap: wrap;
+    min-width: 0;
 }
 
 .dice-placeholder {
-    color: rgba(255, 255, 255, 0.25);
+    color: var(--text-tertiary);
     font-size: 14px;
     font-style: italic;
 }
 
-/* ========================= */
-/*       DIE CUBE            */
-/* ========================= */
-
 .die {
     width: 72px;
     height: 72px;
-    background: linear-gradient(145deg, #ffffff, #e8e8f0);
-    border-radius: 14px;
+    background:
+        radial-gradient(circle at 24% 18%, rgba(255,255,255,0.22), transparent 30%),
+        linear-gradient(145deg, color-mix(in srgb, var(--dice-color, #1d293b) 88%, #ffffff), color-mix(in srgb, var(--dice-color, #1d293b) 72%, #020617));
+    border-radius: 8px;
     padding: 10px;
     box-shadow:
         0 6px 20px rgba(0, 0, 0, 0.3),
         0 2px 6px rgba(0, 0, 0, 0.2),
-        inset 0 1px 2px rgba(255, 255, 255, 0.8);
+        inset 0 1px 2px rgba(255, 255, 255, 0.12);
 }
 
-/* Shrink when 3 dice */
 .dice-container .die:first-child:nth-last-child(3),
 .dice-container .die:first-child:nth-last-child(3)~.die {
     width: 64px;
@@ -186,53 +183,80 @@
     animation: dieSpin 0.12s linear infinite;
 }
 
+.die-classic {
+    animation: dieSpin 0.12s linear infinite;
+}
+
+.die-flip {
+    animation: dieFlip 0.24s ease-in-out infinite;
+}
+
+.die-shake {
+    animation: dieShake 0.13s ease-in-out infinite;
+}
+
+.die-tumble {
+    animation: dieTumble 0.32s cubic-bezier(0.24, 0.86, 0.42, 1) infinite;
+}
+
+.die-pulse {
+    animation: diePulse 0.34s ease-in-out infinite;
+}
+
+.die-chaos {
+    animation: dieChaos 0.2s steps(2, jump-none) infinite;
+}
+
 .die-bounce {
     animation: dieBounce 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 @keyframes dieSpin {
-    0% {
-        transform: rotate(0deg) scale(1);
-    }
+    0% { transform: rotate(0deg) scale(1); }
+    25% { transform: rotate(90deg) scale(1.05); }
+    50% { transform: rotate(180deg) scale(1); }
+    75% { transform: rotate(270deg) scale(1.05); }
+    100% { transform: rotate(360deg) scale(1); }
+}
 
-    25% {
-        transform: rotate(90deg) scale(1.05);
-    }
+@keyframes dieFlip {
+    0% { transform: rotateX(0deg) rotateZ(0deg) scale(1); }
+    50% { transform: rotateX(180deg) rotateZ(12deg) scale(1.08); }
+    100% { transform: rotateX(360deg) rotateZ(0deg) scale(1); }
+}
 
-    50% {
-        transform: rotate(180deg) scale(1);
-    }
+@keyframes dieShake {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    25% { transform: translate(-4px, 2px) rotate(-8deg); }
+    50% { transform: translate(3px, -3px) rotate(6deg); }
+    75% { transform: translate(4px, 2px) rotate(-4deg); }
+}
 
-    75% {
-        transform: rotate(270deg) scale(1.05);
-    }
+@keyframes dieTumble {
+    0% { transform: translateX(-8px) rotate(-22deg); }
+    50% { transform: translateX(8px) rotate(22deg) scale(1.07); }
+    100% { transform: translateX(-8px) rotate(338deg); }
+}
 
-    100% {
-        transform: rotate(360deg) scale(1);
-    }
+@keyframes diePulse {
+    0%, 100% { transform: scale(0.9); filter: brightness(0.92); }
+    50% { transform: scale(1.14); filter: brightness(1.24); }
+}
+
+@keyframes dieChaos {
+    0% { transform: translate(-5px, 4px) rotate(-18deg) scale(0.96); }
+    25% { transform: translate(7px, -6px) rotate(22deg) scale(1.08); }
+    50% { transform: translate(-2px, -8px) rotate(110deg) scale(0.92); }
+    75% { transform: translate(6px, 3px) rotate(210deg) scale(1.12); }
+    100% { transform: translate(-4px, 6px) rotate(360deg) scale(0.98); }
 }
 
 @keyframes dieBounce {
-    0% {
-        transform: scale(1.1) rotate(5deg);
-    }
-
-    40% {
-        transform: scale(0.95) rotate(-2deg);
-    }
-
-    70% {
-        transform: scale(1.02) rotate(1deg);
-    }
-
-    100% {
-        transform: scale(1) rotate(0deg);
-    }
+    0% { transform: scale(1.1) rotate(5deg); }
+    40% { transform: scale(0.95) rotate(-2deg); }
+    70% { transform: scale(1.02) rotate(1deg); }
+    100% { transform: scale(1) rotate(0deg); }
 }
-
-/* ========================= */
-/*     DIE FACE (DOTS)       */
-/* ========================= */
 
 .die-face {
     width: 100%;
@@ -256,13 +280,9 @@
 }
 
 .die-cell.dot {
-    background: radial-gradient(circle at 35% 35%, #3a3a4a, #1a1a2e);
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+    background: radial-gradient(circle at 35% 35%, #e2e8f0, #94a3b8);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
-
-/* ========================= */
-/*     DICE TOTAL            */
-/* ========================= */
 
 .dice-total {
     display: flex;
@@ -274,28 +294,25 @@
 
 .dice-total-label {
     font-size: 14px;
-    color: rgba(255, 255, 255, 0.5);
+    color: var(--text-secondary);
 }
 
 .dice-total-value {
     font-size: 36px;
     font-weight: 800;
-    background: linear-gradient(135deg, #a78bfa, #6c5ce7);
+    background: linear-gradient(135deg, var(--accent-light), var(--accent));
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     background-clip: text;
 }
 
-/* ========================= */
-/*     ROLL BUTTON           */
-/* ========================= */
-
 .dice-roll-btn {
     width: 100%;
+    min-height: 48px;
     padding: 14px;
-    background: linear-gradient(135deg, #6c5ce7, #a855f7);
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 72%, #020617));
     border: none;
-    border-radius: 14px;
+    border-radius: 8px;
     color: #fff;
     font-size: 16px;
     font-weight: 700;
@@ -303,7 +320,7 @@
     cursor: pointer;
     transition: all 0.2s;
     -webkit-tap-highlight-color: transparent;
-    box-shadow: 0 4px 14px rgba(108, 92, 231, 0.3);
+    box-shadow: 0 12px 24px color-mix(in srgb, var(--accent) 24%, transparent);
 }
 
 .dice-roll-btn:active:not(.disabled) {
@@ -315,37 +332,42 @@
     cursor: not-allowed;
 }
 
-/* ========================= */
-/*     OPTIONS HINT          */
-/* ========================= */
+.dice-lucky-message {
+    margin: -4px 0 12px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 40%, rgba(255,255,255,0.12));
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--accent) 16%, rgba(255,255,255,0.04));
+    color: var(--accent-strong);
+    font-size: 16px;
+    font-weight: 900;
+    text-align: center;
+    animation: luckyPop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
 
 .dice-options-hint {
     margin-top: 10px;
     padding: 8px 12px;
-    background: rgba(255, 180, 100, 0.1);
-    border: 1px solid rgba(255, 180, 100, 0.2);
-    border-radius: 10px;
-    color: #ffb464;
+    background: rgba(245, 158, 11, 0.1);
+    border: 1px solid rgba(245, 158, 11, 0.2);
+    border-radius: 8px;
+    color: var(--warning);
     font-size: 12px;
     text-align: center;
     font-weight: 500;
 }
 
-/* ========================= */
-/*     DICE HISTORY          */
-/* ========================= */
-
 .dice-history {
     margin-top: 12px;
     padding-top: 12px;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    border-top: 1px solid var(--border);
 }
 
 .dice-history-title {
     font-size: 11px;
-    color: rgba(255, 255, 255, 0.3);
+    color: var(--text-tertiary);
     text-transform: uppercase;
-    letter-spacing: 0.5px;
+    letter-spacing: 0;
     margin-bottom: 8px;
 }
 
@@ -358,18 +380,146 @@
 
 .dice-history-dice {
     font-size: 16px;
-    letter-spacing: 4px;
+    letter-spacing: 0;
 }
 
 .dice-history-total {
-    color: rgba(255, 255, 255, 0.4);
+    color: var(--text-secondary);
     font-weight: 600;
     font-size: 13px;
 }
 
-/* ========================= */
-/*    TABLET ADJUSTMENTS     */
-/* ========================= */
+.rat-move-overlay {
+    position: fixed;
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    bottom: calc(455px + env(safe-area-inset-bottom, 0px));
+    z-index: 240;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+    animation: ratOverlayOut 0.35s ease 3.4s forwards;
+}
+
+.rat-move-card {
+    width: min(100%, 640px);
+    padding: 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 36%, rgba(255,255,255,0.12));
+    border-radius: 14px;
+    background: rgba(8, 13, 22, 0.94);
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.38);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+}
+
+.rat-track {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(var(--steps), minmax(10px, 1fr));
+    gap: 4px;
+    align-items: center;
+    min-height: 38px;
+    overflow: hidden;
+}
+
+.rat-cell {
+    height: 8px;
+    border-radius: 99px;
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.rat-cell:nth-child(odd) {
+    background: color-mix(in srgb, var(--accent) 34%, rgba(255,255,255,0.1));
+}
+
+.rat-runner {
+    position: absolute;
+    left: 0;
+    bottom: 8px;
+    width: 34px;
+    height: 22px;
+    filter: drop-shadow(0 4px 10px rgba(0,0,0,0.45));
+    animation: ratRun var(--duration) cubic-bezier(0.17, 0.84, 0.36, 1) forwards;
+}
+
+.rat-body,
+.rat-head,
+.rat-ear,
+.rat-tail {
+    position: absolute;
+    display: block;
+    background: var(--accent);
+}
+
+.rat-body {
+    left: 8px;
+    bottom: 2px;
+    width: 20px;
+    height: 13px;
+    border-radius: 50% 45% 45% 50%;
+}
+
+.rat-head {
+    right: 0;
+    bottom: 5px;
+    width: 11px;
+    height: 9px;
+    border-radius: 50%;
+}
+
+.rat-ear {
+    right: 5px;
+    bottom: 12px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 78%, #ffffff);
+}
+
+.rat-tail {
+    left: 0;
+    bottom: 7px;
+    width: 12px;
+    height: 3px;
+    border-radius: 999px;
+    transform: rotate(-18deg);
+    transform-origin: right center;
+    background: color-mix(in srgb, var(--accent) 72%, #ffffff);
+}
+
+.rat-move-text {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 8px;
+}
+
+.rat-move-text strong {
+    color: var(--accent-strong);
+    font-size: 18px;
+    font-weight: 900;
+}
+
+.rat-move-text span {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+@keyframes ratRun {
+    0% { left: 0; transform: translateY(0) rotate(-6deg); }
+    18% { transform: translateY(-6px) rotate(5deg); }
+    100% { left: calc(var(--progress) * (100% - 34px)); transform: translateY(0) rotate(0deg); }
+}
+
+@keyframes ratOverlayOut {
+    to { opacity: 0; transform: translateY(8px); }
+}
+
+@keyframes luckyPop {
+    from { opacity: 0; transform: scale(0.92); }
+    to { opacity: 1; transform: scale(1); }
+}
 
 @media (min-width: 768px) {
     .dice-fab {
@@ -385,5 +535,76 @@
         right: 24px;
         left: auto;
         width: 360px;
+        max-width: calc(100vw - var(--nav-rail-width) - 48px);
+        max-height: calc(100dvh - 128px);
+    }
+
+    .rat-move-overlay {
+        left: calc(var(--nav-rail-width) + 24px);
+        right: 24px;
+        bottom: 455px;
+    }
+}
+
+@media (min-width: 1200px) {
+    .dice-panel {
+        width: 380px;
+        max-width: calc(100vw - var(--nav-rail-width-wide) - 56px);
+        left: auto;
+    }
+
+    .rat-move-overlay {
+        left: calc(var(--nav-rail-width-wide) + 24px);
+    }
+}
+
+@media (max-width: 380px) {
+    .dice-panel {
+        padding: 16px;
+    }
+
+    .dice-arena {
+        min-height: 88px;
+    }
+
+    .die {
+        width: 60px;
+        height: 60px;
+        padding: 8px;
+    }
+
+    .dice-container .die:first-child:nth-last-child(3),
+    .dice-container .die:first-child:nth-last-child(3)~.die {
+        width: 56px;
+        height: 56px;
+        padding: 7px;
+    }
+
+    .die-cell {
+        width: 11px;
+        height: 11px;
+    }
+}
+
+@media (max-height: 620px) {
+    .dice-panel {
+        padding: 14px;
+    }
+
+    .dice-arena {
+        min-height: 78px;
+        margin-bottom: 10px;
+    }
+
+    .dice-total {
+        margin-bottom: 10px;
+    }
+
+    .dice-total-value {
+        font-size: 30px;
+    }
+
+    .rat-move-overlay {
+        bottom: calc(330px + env(safe-area-inset-bottom, 0px));
     }
 }

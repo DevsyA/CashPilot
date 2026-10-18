@@ -5,7 +5,8 @@ import { generateId } from './utils';
 // Соответствует бумажным бланкам игры
 // =============================================
 
-export type GameVersion = '101' | '202';
+export type GameVersion = '101' | '202' | '303' | '404';
+export type DiceAnimationStyle = 'classic' | 'flip' | 'shake' | 'tumble' | 'pulse' | 'chaos';
 
 // --- Активы: Акции/Фонды ---
 export interface StockAsset {
@@ -24,6 +25,9 @@ export interface RealEstateAsset {
   cost: number;         // полная стоимость
   mortgage: number;     // остаток ипотеки (пассив)
   cashFlow: number;     // ежемесячный денежный поток
+  owner?: 'current' | 'other';
+  ownerName?: string;
+  ownershipPercent?: number; // доля текущего игрока, если владеет не целиком
 }
 
 // --- Активы: Бизнес ---
@@ -44,10 +48,11 @@ export interface OptionContract {
   assetName: string;          // на какой актив (акция, недвижимость и т.п.)
   type: OptionType;           // call (покупка) / put (продажа)
   strikePrice: number;        // цена исполнения
-  cost: number;               // стоимость опциона (премия)
+  cost?: number;              // legacy: больше не используется в UI
   quantity: number;            // количество контрактов
   expiresInTurns: number;     // через сколько кругов истекает
   status: 'active' | 'exercised' | 'expired';
+  executionPrice?: number;
 }
 
 // --- Короткая продажа (Cashflow 202) ---
@@ -55,8 +60,10 @@ export interface ShortSale {
   id: string;
   assetName: string;
   numberOfShares: number;
-  pricePerShare: number;      // цена продажи
-  currentPrice: number;       // текущая цена
+  pricePerShare: number;      // цена на момент открытия короткой продажи
+  currentPrice?: number;      // legacy: больше не используется в UI
+  status?: 'active' | 'exercised';
+  executionPrice?: number;
 }
 
 // --- Основная модель доходов ---
@@ -79,6 +86,17 @@ export interface ExpenseStatement {
   bankLoanPayment: number;
 }
 
+// --- Справочные суммы кредитов рядом с платежами ---
+// Не участвуют в расчетах, нужны только для понимания "остаток/платеж".
+export interface LoanAmountsData {
+  homeMortgage: number;
+  schoolLoan: number;
+  carLoan: number;
+  creditCard: number;
+  retailDebt: number;
+  bankLoan: number;
+}
+
 // --- Пассивы (долговые обязательства) ---
 export interface LiabilitiesData {
   homeMortgage: number;
@@ -91,27 +109,199 @@ export interface LiabilitiesData {
 
 // --- Активы (балансовый лист) ---
 export interface AssetsData {
-  savings: number;
   stocks: StockAsset[];
   realEstate: RealEstateAsset[];
   business: BusinessAsset[];
+}
+
+// --- Лог игры ---
+export type GameLogType =
+  | 'dice' | 'asset_add' | 'asset_remove' | 'asset_edit'
+  | 'expense' | 'income' | 'option' | 'short'
+  | 'payday' | 'rat_race_exit' | 'child' | 'other';
+
+export interface GameLogEntry {
+  id: string;
+  timestamp: number;
+  turnNumber: number;
+  type: GameLogType;
+  message: string;
+  details?: string;
+  diceValues?: number[];
+  isError: boolean;
+}
+
+// --- Скоростная дорожка ---
+export interface FastTrackAsset {
+  id: string;
+  description: string;
+  cost: number;
+  cashFlow: number;
+}
+
+export interface FastTrackData {
+  active: boolean;
+  cashFlowDayIncome: number;  // пассивный доход на момент выхода
+  targetIncome: number;       // цель: пассивный доход на момент выхода + $50 000
+  assets: FastTrackAsset[];
+}
+
+// --- Cashflow 303 ---
+export interface Expenses303Data {
+  apartmentUtilities: number;
+  foodAndMedicine: number;
+  education: number;
+  clothes: number;
+  communication: number;
+  transport: number;
+  childExpensePerChild: number;
+  numberOfChildren: number;
+  apartmentLoanAmount: number;
+  apartmentLoanPayment: number;
+  carLoanAmount: number;
+  carLoanPayment: number;
+  grandmaCare: number;
+  grandpaCare: number;
+}
+
+export interface Stock303Asset {
+  id: string;
+  name: string;
+  quantity: number;
+  price: number;
+}
+
+export interface RealEstate303Asset {
+  id: string;
+  description: string;
+  cost: number;
+  downPayment: number;
+  loanPrincipal: number;
+  loanPayment: number;
+  rent: number;
+}
+
+export interface Car303Asset {
+  id: string;
+  name: string;
+  purchasePrice: number;
+}
+
+export interface Land303Asset {
+  id: string;
+  acres: number;
+  pricePerAcre: number;
+}
+
+export type Business303Type = 'small' | 'large';
+
+export interface Business303Asset {
+  id: string;
+  type: Business303Type;
+  name: string;
+  income: number;
+}
+
+export interface Game303Data {
+  expenses: Expenses303Data;
+  stocks: Stock303Asset[];
+  realEstate: RealEstate303Asset[];
+  business: Business303Asset[];
+  cars: Car303Asset[];
+  land: Land303Asset[];
+  personalDebt: number;
+}
+
+// --- Cashflow 404 ---
+export const STOCK_404_NAMES = ['HGM', 'TO', 'TP', 'NV', 'NET'] as const;
+export type Stock404Name = typeof STOCK_404_NAMES[number];
+export type Business404Type = 'corruptLarge' | 'large' | 'medium' | 'small';
+
+export interface Stock404Asset {
+  id: string;
+  name: Stock404Name;
+  quantity: number;
+  price: number;
+}
+
+export interface Business404Asset {
+  id: string;
+  type: Business404Type;
+  name: string;
+  income: number;
+}
+
+export type PersonalProperty404Type = 'apartment' | 'car' | 'cottage' | 'yacht' | 'plane';
+
+export interface PersonalProperty404Asset {
+  id: string;
+  type: PersonalProperty404Type;
+  name: string;
+  cost: number;
+}
+
+export interface Whim404Asset {
+  id: string;
+  name: string;
+  cost: number;
+}
+
+export interface Expenses404Data {
+  rentHousing: number;
+  food: number;
+  clothes: number;
+  transport: number;
+  phone: number;
+  loanAmount: number;
+  loanPayment: number;
+}
+
+export interface Game404Data {
+  cash: number;
+  isMarried: boolean;
+  children: number;
+  whims: Whim404Asset[];
+  debt: number;
+  expenses: Expenses404Data;
+  stocks: Stock404Asset[];
+  business: Business404Asset[];
+  property: PersonalProperty404Asset[];
 }
 
 // --- Полная игровая сессия ---
 export interface GameSession {
   id: string;
   gameVersion: GameVersion;
+  gameVersionLocked: boolean;
   profile: {
     name: string;
     profession: string;
+    playerColor: string;
+  };
+  dice: {
+    color: string;
+    animation: DiceAnimationStyle;
+    showRatAnimation: boolean;
+    soundEnabled: boolean;
+    voiceEnabled: boolean;
   };
   income: IncomeStatement;
   expenses: ExpenseStatement;
+  loanAmounts: LoanAmountsData;
   assets: AssetsData;
   liabilities: LiabilitiesData;
   // Cashflow 202
   options: OptionContract[];
   shortSales: ShortSale[];
+  showCalculatorTab: boolean;
+  usePlayerColorAccent: boolean;
+  // Game Log
+  gameLog: GameLogEntry[];
+  turnNumber: number;
+  // Скоростная дорожка
+  fastTrack: FastTrackData | null;
+  game303: Game303Data;
+  game404: Game404Data;
   createdAt: number;
   updatedAt: number;
 }
@@ -127,7 +317,16 @@ export function calcDividends(assets: AssetsData): number {
 
 /** Суммарный денежный поток от недвижимости */
 export function calcRealEstateCF(assets: AssetsData): number {
-  return assets.realEstate.reduce((sum, r) => sum + r.cashFlow, 0);
+  return assets.realEstate.reduce((sum, r) => sum + calcRealEstatePlayerShare(r.cashFlow, r), 0);
+}
+
+export function getRealEstateOwnershipPercent(asset: Pick<RealEstateAsset, 'owner' | 'ownershipPercent'>): number {
+  const rawPercent = asset.ownershipPercent ?? 100;
+  return Math.max(0, Math.min(100, rawPercent));
+}
+
+export function calcRealEstatePlayerShare(value: number, asset: Pick<RealEstateAsset, 'owner' | 'ownershipPercent'>): number {
+  return value * getRealEstateOwnershipPercent(asset) / 100;
 }
 
 /** Суммарный денежный поток от бизнесов */
@@ -164,9 +363,184 @@ export function calcMonthlyCashFlow(inc: IncomeStatement, assets: AssetsData, ex
   return calcTotalIncome(inc, assets) - calcTotalExpenses(exp);
 }
 
-/** Вышел из крысиных бегов? Пассивный доход ≥ расходы */
-export function isOutOfRatRace(assets: AssetsData, exp: ExpenseStatement): boolean {
-  return calcPassiveIncome(assets) >= calcTotalExpenses(exp);
+export function calcRatRaceExitTarget(exp: ExpenseStatement, gameVersion: GameVersion): number {
+  const expenses = calcTotalExpenses(exp);
+  return gameVersion === '202' ? expenses * 2 + 1 : expenses + 1;
+}
+
+/** Вышел из крысиных бегов? Для 101 нужен +$1 к расходам, для 202 — 2× расходы + $1. */
+export function isOutOfRatRace(assets: AssetsData, exp: ExpenseStatement, gameVersion: GameVersion = '101'): boolean {
+  const passive = calcPassiveIncome(assets);
+  const target = calcRatRaceExitTarget(exp, gameVersion);
+  return passive > 0 && passive >= target;
+}
+
+export function createDefault303Data(): Game303Data {
+  return {
+    expenses: {
+      apartmentUtilities: 0,
+      foodAndMedicine: 0,
+      education: 0,
+      clothes: 0,
+      communication: 0,
+      transport: 0,
+      childExpensePerChild: 0,
+      numberOfChildren: 0,
+      apartmentLoanAmount: 0,
+      apartmentLoanPayment: 0,
+      carLoanAmount: 0,
+      carLoanPayment: 0,
+      grandmaCare: 0,
+      grandpaCare: 0,
+    },
+    stocks: [],
+    realEstate: [],
+    business: [],
+    cars: [],
+    land: [],
+    personalDebt: 0,
+  };
+}
+
+export function calc303Expenses(expenses: Expenses303Data): number {
+  return (
+    expenses.apartmentUtilities +
+    expenses.foodAndMedicine +
+    expenses.education +
+    expenses.clothes +
+    expenses.communication +
+    expenses.transport +
+    expenses.childExpensePerChild * expenses.numberOfChildren +
+    expenses.apartmentLoanPayment +
+    expenses.carLoanPayment +
+    expenses.grandmaCare +
+    expenses.grandpaCare
+  );
+}
+
+export function calc303RealEstateIncome(realEstate: RealEstate303Asset[]): number {
+  return realEstate.reduce((sum, asset) => sum + asset.rent - asset.loanPayment, 0);
+}
+
+export function calc303BusinessIncome(business: Business303Asset[]): number {
+  return business.reduce((sum, asset) => sum + asset.income, 0);
+}
+
+export function calc303TotalDebt(debt: number): number {
+  return Math.max(0, Math.min(10000, debt));
+}
+
+export function createDefault404Data(): Game404Data {
+  return {
+    cash: 0,
+    isMarried: false,
+    children: 0,
+    whims: [],
+    debt: 0,
+    expenses: {
+      rentHousing: 0,
+      food: 0,
+      clothes: 0,
+      transport: 0,
+      phone: 0,
+      loanAmount: 0,
+      loanPayment: 0,
+    },
+    stocks: [],
+    business: [],
+    property: [],
+  };
+}
+
+export function clamp404Debt(value: number): number {
+  return Math.max(0, Math.min(10000, value));
+}
+
+export function clamp404Cash(value: number): number {
+  return Math.max(-10000, value);
+}
+
+export function calc404StockIncome(_stocks: Stock404Asset[]): number {
+  return 0;
+}
+
+export function calc404BusinessIncome(business: Business404Asset[]): number {
+  return business.reduce((sum, asset) => sum + asset.income, 0);
+}
+
+export function calc404PassiveIncome(data: Game404Data): number {
+  return calc404StockIncome(data.stocks) + calc404BusinessIncome(data.business);
+}
+
+export function get404PropertyCounts(property: PersonalProperty404Asset[]): Record<PersonalProperty404Type, number> {
+  return property.reduce<Record<PersonalProperty404Type, number>>((counts, asset) => {
+    counts[asset.type] += 1;
+    return counts;
+  }, {
+    apartment: 0,
+    car: 0,
+    cottage: 0,
+    yacht: 0,
+    plane: 0,
+  });
+}
+
+export function calc404PropertyExpenses(property: PersonalProperty404Asset[]): number {
+  const counts = get404PropertyCounts(property);
+  return (
+    counts.apartment * 200 +
+    counts.car * 600 +
+    counts.cottage * 1000 +
+    counts.yacht * 1500 +
+    counts.plane * 5000
+  );
+}
+
+export function calc404Expenses(data: Game404Data): number {
+  const exp = data.expenses;
+  const propertyCounts = get404PropertyCounts(data.property);
+  return (
+    (propertyCounts.apartment > 0 ? 0 : exp.rentHousing) +
+    exp.food +
+    exp.clothes +
+    (propertyCounts.car > 0 ? 0 : exp.transport) +
+    exp.phone +
+    exp.loanPayment +
+    data.children * 300 +
+    calc404PropertyExpenses(data.property)
+  );
+}
+
+export function is404BusinessGroupCompatible(existing: Business404Asset[], nextType: Business404Type, editingId?: string | null): boolean {
+  const nextGroup = nextType === 'corruptLarge' || nextType === 'large' ? 'large' : nextType;
+  return existing
+    .filter(asset => asset.id !== editingId)
+    .every(asset => {
+      const group = asset.type === 'corruptLarge' || asset.type === 'large' ? 'large' : asset.type;
+      return group === nextGroup;
+    });
+}
+
+export function can404ExitOuterCircle(data: Game404Data): boolean {
+  const propertyCounts = get404PropertyCounts(data.property);
+  return (
+    propertyCounts.apartment >= 1 &&
+    propertyCounts.car >= 1 &&
+    calc404PassiveIncome(data) >= 50000
+  );
+}
+
+export function can404Win(data: Game404Data): boolean {
+  const propertyCounts = get404PropertyCounts(data.property);
+  return (
+    data.whims.length >= 3 &&
+    propertyCounts.apartment >= 1 &&
+    propertyCounts.car >= 1 &&
+    propertyCounts.cottage >= 1 &&
+    propertyCounts.yacht >= 1 &&
+    propertyCounts.plane >= 1 &&
+    calc404PassiveIncome(data) >= 50000
+  );
 }
 
 // =============================================
@@ -179,9 +553,18 @@ export function createDefaultSession(): GameSession {
   return {
     id,
     gameVersion: '101',
+    gameVersionLocked: false,
     profile: {
       name: '',
       profession: '',
+      playerColor: '',
+    },
+    dice: {
+      color: '#1d293b',
+      animation: 'classic',
+      showRatAnimation: true,
+      soundEnabled: false,
+      voiceEnabled: false,
     },
     income: {
       salary: 0,
@@ -198,8 +581,15 @@ export function createDefaultSession(): GameSession {
       numberOfChildren: 0,
       bankLoanPayment: 0,
     },
+    loanAmounts: {
+      homeMortgage: 0,
+      schoolLoan: 0,
+      carLoan: 0,
+      creditCard: 0,
+      retailDebt: 0,
+      bankLoan: 0,
+    },
     assets: {
-      savings: 0,
       stocks: [],
       realEstate: [],
       business: [],
@@ -214,6 +604,13 @@ export function createDefaultSession(): GameSession {
     },
     options: [],
     shortSales: [],
+    showCalculatorTab: true,
+    usePlayerColorAccent: true,
+    gameLog: [],
+    turnNumber: 1,
+    fastTrack: null,
+    game303: createDefault303Data(),
+    game404: createDefault404Data(),
     createdAt: now,
     updatedAt: now,
   };
