@@ -1,20 +1,18 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { GameProvider } from './GameContext';
 import { useGame } from './useGame';
-import { HomeScreen } from './screens/HomeScreen';
-import { BalanceScreen } from './screens/BalanceScreen';
+import { ReportScreen } from './screens/ReportScreen';
 import { AssetsScreen } from './screens/AssetsScreen';
 import { OptionsScreen } from './screens/OptionsScreen';
 import { FastTrackScreen } from './screens/FastTrackScreen';
 import { CalculatorScreen } from './screens/CalculatorScreen';
 import { GameScreen } from './screens/GameScreen';
-import { JournalSheet } from './screens/JournalSheet';
 import { InstallPrompt } from './InstallPrompt';
 import { DiceRoller } from './DiceRoller';
 import { Animations } from './Animations';
 import { ConfirmDialogProvider } from './ConfirmDialog';
 import { NavContext, type NavIntent, type Tab } from './nav';
-import { AssetsIcon, BalanceIcon, CalculatorIcon, GameIcon, HomeIcon, OptionsIcon, TrophyIcon } from './icons';
+import { AssetsIcon, BalanceIcon, CalculatorIcon, GameIcon, OptionsIcon, TrophyIcon } from './icons';
 import './App.css';
 
 /** Перекрашивает акцент интерфейса в цвет фишки (на корне — чтобы доставало и до выезжающих панелей). */
@@ -43,23 +41,21 @@ function useAccent(color: string, enabled: boolean) {
 
 function AppContent() {
   const { session, animation } = useGame();
-  const [activeTab, setActiveTab] = useState<Tab>('home');
+  const [activeTab, setActiveTab] = useState<Tab>('statement');
   const [intent, setIntent] = useState<NavIntent>(null);
-  const [journalOpen, setJournalOpen] = useState(false);
   const isFastTrack = session.fastTrack?.active === true;
   useAccent(session.profile.playerColor, session.usePlayerColorAccent);
 
   const tabs: { id: Tab; icon: ReactNode; label: string; show: boolean }[] = [
-    { id: 'home', icon: <HomeIcon />, label: 'Сводка', show: !isFastTrack },
+    { id: 'game', icon: <GameIcon />, label: 'Игра', show: true },
     { id: 'fasttrack', icon: <TrophyIcon />, label: 'Дорожка', show: isFastTrack },
     { id: 'statement', icon: <BalanceIcon />, label: 'Отчёт', show: !isFastTrack },
     { id: 'assets', icon: <AssetsIcon />, label: 'Активы', show: !isFastTrack },
     { id: 'options', icon: <OptionsIcon />, label: 'Опционы', show: session.gameVersion === '202' && !isFastTrack },
     { id: 'calculator', icon: <CalculatorIcon />, label: 'Счёт', show: session.showCalculatorTab },
-    { id: 'game', icon: <GameIcon />, label: 'Игра', show: true },
   ];
   const visibleTabs = tabs.filter(tab => tab.show);
-  const current: Tab = visibleTabs.some(tab => tab.id === activeTab) ? activeTab : isFastTrack ? 'fasttrack' : 'home';
+  const current: Tab = visibleTabs.some(tab => tab.id === activeTab) ? activeTab : isFastTrack ? 'fasttrack' : 'statement';
 
   const navigate = useCallback((tab: Tab, nextIntent: NavIntent = null) => {
     setActiveTab(tab);
@@ -71,12 +67,10 @@ function AppContent() {
     navigate,
     intent,
     consumeIntent: () => setIntent(null),
-    openJournal: () => setJournalOpen(true),
   }), [navigate, intent]);
 
   const screens: Record<Tab, ReactNode> = {
-    home: <HomeScreen />,
-    statement: <BalanceScreen />,
+    statement: <ReportScreen />,
     assets: <AssetsScreen />,
     options: <OptionsScreen />,
     calculator: <CalculatorScreen />,
@@ -114,7 +108,6 @@ function AppContent() {
             </button>
           ))}
         </nav>
-        {journalOpen && <JournalSheet onClose={() => setJournalOpen(false)} />}
       </div>
     </NavContext.Provider>
   );

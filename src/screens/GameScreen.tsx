@@ -4,7 +4,6 @@ import { useGame } from '../useGame';
 import { useNav } from '../nav';
 import type { DiceAnimationStyle, GameVersion } from '../types';
 import { Chips, Field, ScreenHeader, Section, Sheet, TextInput, Toggle } from '../ui';
-import { formatTime, plural } from './JournalSheet';
 
 export const PLAYER_COLORS = [
   { label: 'Синий', value: '#2563eb' },
@@ -132,7 +131,6 @@ function NewGameSheet({ onClose }: { onClose: () => void }) {
 
 export function GameScreen() {
   const { session, sessions, updateSession, switchSession, removeSession, loadAllSessions } = useGame();
-  const { openJournal, navigate } = useNav();
   const confirm = useConfirm();
   const [newGame, setNewGame] = useState(false);
   const [mineStage, setMineStage] = useState<'dark' | 'joke' | null>(null);
@@ -173,6 +171,8 @@ export function GameScreen() {
 
   const setDice = (patch: Partial<typeof dice>) => updateSession(prev => ({ ...prev, dice: { ...prev.dice, ...patch } }));
 
+  const formatTime = (timestamp: number) => new Date(timestamp).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
   const formatDate = (timestamp: number) => {
     const date = new Date(timestamp);
     const today = new Date();
@@ -210,12 +210,6 @@ export function GameScreen() {
             <Field label="Цвет фишки">
               <Swatches colors={PLAYER_COLORS} value={p.playerColor} onChange={setPlayerColor} label="Цвет фишки" />
             </Field>
-            <div className="row-actions">
-              <button type="button" className="btn btn-sm" onClick={openJournal}>
-                Журнал: {session.gameLog.length} {plural(session.gameLog.length, 'запись', 'записи', 'записей')}
-              </button>
-              <button type="button" className="btn btn-sm" onClick={() => navigate('statement')}>Открыть отчёт</button>
-            </div>
           </Section>
 
           <Section title="Сохранённые партии" aside={<span className="section-note">{sessions.length}</span>}>
@@ -239,7 +233,7 @@ export function GameScreen() {
                       onClick={async () => {
                         if (await confirm({
                           title: 'Удалить партию?',
-                          message: `${s.profile.profession || 'Партия без профессии'} от ${formatDate(s.updatedAt)} удалится вместе с журналом.`,
+                          message: `${s.profile.profession || 'Партия без профессии'} от ${formatDate(s.updatedAt)} удалится безвозвратно.`,
                           confirmText: 'Удалить',
                           tone: 'danger',
                         })) removeSession(s.id);

@@ -45,7 +45,7 @@ function DieFace({ value }: { value: number }) {
 }
 
 export function DiceRoller() {
-    const { session, updateSession, addLogEntry } = useGame();
+    const { session, updateSession } = useGame();
     const diceSettings = session.dice ?? {
         color: '#1d293b',
         animation: 'classic',
@@ -156,11 +156,6 @@ export function DiceRoller() {
                 }
 
                 // Log the dice roll
-                addLogEntry({
-                    type: 'dice',
-                    message: `Бросок: ${finals.join(' + ')} = ${total}`,
-                    diceValues: finals,
-                });
 
                 // Decrement option expiry for 202
                 if (session.gameVersion === '202' && session.options.some(o => o.status === 'active')) {
@@ -178,7 +173,7 @@ export function DiceRoller() {
                 }
             }
         }, 60);
-    }, [diceCount, rolling, rollLocked, sixStreak, session.gameVersion, session.options, updateSession, addLogEntry, playRollSound, speakMove]);
+    }, [diceCount, rolling, rollLocked, sixStreak, session.gameVersion, session.options, updateSession, playRollSound, speakMove]);
 
     const total = values.reduce((a, b) => a + b, 0);
     const activeOpts = session.gameVersion === '202' ? session.options.filter(o => o.status === 'active').length : 0;

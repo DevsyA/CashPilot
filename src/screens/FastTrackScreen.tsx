@@ -13,7 +13,7 @@ const RULES: Record<string, string> = {
 };
 
 export function FastTrackScreen() {
-  const { session, updateSession, addLogEntry, triggerAnimation } = useGame();
+  const { session, updateSession, triggerAnimation } = useGame();
   const confirm = useConfirm();
   const [editor, setEditor] = useState<Editor>(null);
   const [form, setForm] = useState({ description: '', cost: 0, cashFlow: 0 });
@@ -37,19 +37,12 @@ export function FastTrackScreen() {
     updateSession(prev => prev.fastTrack ? { ...prev, fastTrack: { ...prev.fastTrack, assets } } : prev);
     const next = ft.cashFlowDayIncome + assets.reduce((sum, a) => sum + a.cashFlow, 0);
     if (!won && next >= ft.targetIncome) triggerAnimation('confetti');
-    addLogEntry({
-      type: id ? 'asset_edit' : 'asset_add',
-      message: `Скоростная дорожка: ${id ? 'изменён' : 'куплен'} бизнес${form.description ? ` «${form.description}»` : ''}`,
-      details: `Стоимость ${money(form.cost)}, поток ${money(form.cashFlow)}/мес`,
-    });
     close();
   };
 
   const remove = async (id: string) => {
     if (!await confirm({ title: 'Удалить бизнес?', message: 'Его поток пропадёт из прогресса.', confirmText: 'Удалить', tone: 'danger' })) return;
-    const asset = ft.assets.find(a => a.id === id);
     updateSession(prev => prev.fastTrack ? { ...prev, fastTrack: { ...prev.fastTrack, assets: prev.fastTrack.assets.filter(a => a.id !== id) } } : prev);
-    if (asset) addLogEntry({ type: 'asset_remove', message: `Скоростная дорожка: удалён бизнес${asset.description ? ` «${asset.description}»` : ''}` });
     close();
   };
 
@@ -62,7 +55,6 @@ export function FastTrackScreen() {
     })) return;
     triggerAnimation('shimmer');
     updateSession(prev => ({ ...prev, fastTrack: null }));
-    addLogEntry({ type: 'rat_race_exit', message: 'Возврат в крысиные бега', details: 'Выход на внешний круг отменён вручную' });
   };
 
   return (

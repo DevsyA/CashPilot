@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
-import type { DiceAnimationStyle, GameSession, GameLogEntry, GameLogType, PersonalProperty404Asset, Whim404Asset } from './types';
+import type { DiceAnimationStyle, GameSession, PersonalProperty404Asset, Whim404Asset } from './types';
 import { createDefault303Data, createDefault404Data, createDefaultSession } from './types';
 import { saveSession, loadSession, listSessions, deleteSession } from './db';
 import { generateId } from './utils';
@@ -50,8 +50,11 @@ function migrateSession(s: GameSession): GameSession {
             : 'classic';
     const legacy303 = s.game303 as typeof s.game303 & { debts?: { amount: number }[] } | undefined;
 
+    const rest = { ...s } as GameSession & { gameLog?: unknown };
+    delete rest.gameLog;
+
     return {
-        ...s,
+        ...rest,
         gameVersionLocked: s.gameVersionLocked ?? false,
         profile: {
             name: s.profile?.name ?? '',
@@ -75,7 +78,6 @@ function migrateSession(s: GameSession): GameSession {
         },
         showCalculatorTab: s.showCalculatorTab ?? true,
         usePlayerColorAccent: s.usePlayerColorAccent ?? true,
-        gameLog: s.gameLog ?? [],
         turnNumber: s.turnNumber ?? 1,
         fastTrack: s.fastTrack ?? null,
         game303: {
@@ -196,33 +198,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
         setSessions(all);
     }, []);
 
-    const addLogEntry = useCallback((entry: { type: GameLogType; message: string; details?: string; diceValues?: number[] }) => {
-        setSession(prev => {
-            const logEntry: GameLogEntry = {
-                id: generateId(),
-                timestamp: Date.now(),
-                turnNumber: prev.turnNumber,
-                isError: false,
-                ...entry,
-            };
-            return {
-                ...prev,
-                gameLog: [logEntry, ...prev.gameLog],
-                updatedAt: Date.now(),
-            };
-        });
-    }, []);
-
-    const toggleLogError = useCallback((logId: string) => {
-        setSession(prev => ({
-            ...prev,
-            gameLog: prev.gameLog.map(e =>
-                e.id === logId ? { ...e, isError: !e.isError } : e
-            ),
-            updatedAt: Date.now(),
-        }));
-    }, []);
-
     const triggerAnimation = useCallback((type: AnimationType) => {
         setAnimation(type);
         if (type) {
@@ -242,7 +217,6 @@ export function GameProvider({ children }: { children: ReactNode }) {
         <GameContext.Provider value={{
             session, sessions, updateSession, switchSession,
             createNewSession, removeSession, loadAllSessions,
-            addLogEntry, toggleLogError,
             animation, triggerAnimation,
         }}>
             {children}

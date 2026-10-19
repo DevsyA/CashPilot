@@ -1,7 +1,6 @@
 import { useConfirm } from './useConfirm';
 import { useGame } from './useGame';
 import type { FinanceSummary } from './finance';
-import { money } from './ui';
 
 export interface GoalAction {
   label: string;
@@ -10,13 +9,13 @@ export interface GoalAction {
 
 /** Главное действие, которое открывается при выполнении цели версии. */
 export function useGoalAction(summary: FinanceSummary): GoalAction | null {
-  const { session, updateSession, addLogEntry, triggerAnimation } = useGame();
+  const { session, updateSession, triggerAnimation } = useGame();
   const confirm = useConfirm();
   const { goal, passiveIncome } = summary;
 
   if (!goal.met || session.fastTrack?.active) return null;
 
-  const enterFastTrack = (startIncome: number, details: string) => {
+  const enterFastTrack = (startIncome: number) => {
     triggerAnimation('vortex');
     updateSession(prev => ({
       ...prev,
@@ -27,16 +26,12 @@ export function useGoalAction(summary: FinanceSummary): GoalAction | null {
         assets: prev.fastTrack?.assets ?? [],
       },
     }));
-    addLogEntry({ type: 'rat_race_exit', message: 'Выход на скоростную дорожку', details });
   };
 
   if (goal.kind === 'ratRace') {
     return {
       label: 'Выйти на скоростную дорожку',
-      run: () => enterFastTrack(
-        passiveIncome * 100,
-        `Пассивный доход ${money(passiveIncome)}, порог ${money(goal.target)} (Cashflow ${session.gameVersion})`,
-      ),
+      run: () => enterFastTrack(passiveIncome * 100),
     };
   }
 
@@ -50,10 +45,7 @@ export function useGoalAction(summary: FinanceSummary): GoalAction | null {
           confirmText: 'Выйти',
         });
         if (!ok) return;
-        enterFastTrack(
-          passiveIncome * 100,
-          `Cashflow 303: пассивный доход ${money(passiveIncome)}, старт дорожки ${money(passiveIncome * 100)}`,
-        );
+        enterFastTrack(passiveIncome * 100);
       },
     };
   }
@@ -69,11 +61,6 @@ export function useGoalAction(summary: FinanceSummary): GoalAction | null {
         });
         if (!ok) return;
         triggerAnimation('confetti');
-        addLogEntry({
-          type: 'rat_race_exit',
-          message: 'Cashflow 404: победа',
-          details: '3 причуды, квартира, машина, коттедж, яхта, самолёт и $50 000 пассивного дохода',
-        });
       },
     };
   }

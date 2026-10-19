@@ -31,7 +31,7 @@ const EMPTY_BIZ = { description: '', downPayment: 0, cost: 0, liability: 0, cash
 const CATEGORY_NOUN: Record<Category, string> = { stocks: 'акции', realEstate: 'недвижимость', business: 'бизнес' };
 
 function AssetsLegacyScreen() {
-  const { session, updateSession, addLogEntry } = useGame();
+  const { session, updateSession } = useGame();
   const { intent, consumeIntent } = useNav();
   const confirm = useConfirm();
   const [category, setCategory] = useState<Category>('stocks');
@@ -78,11 +78,6 @@ function AssetsLegacyScreen() {
           : [...prev.assets.stocks, { ...stockForm, id: generateId() }];
         return { ...prev, assets: { ...prev.assets, stocks } };
       });
-      addLogEntry({
-        type: id ? 'asset_edit' : 'asset_add',
-        message: `${id ? 'Изменены' : 'Куплены'} акции «${stockForm.name}»`,
-        details: `${stockForm.numberOfShares} шт × ${money(stockForm.costPerShare)}, дивиденд ${money(stockForm.dividendPerShare)}`,
-      });
     } else if (editor.category === 'realEstate') {
       if (!reForm.description.trim()) return;
       const next = { ...reForm, mortgage: Math.max(0, reForm.cost - reForm.downPayment) };
@@ -92,11 +87,6 @@ function AssetsLegacyScreen() {
           : [...prev.assets.realEstate, { ...next, id: generateId() }];
         return { ...prev, assets: { ...prev.assets, realEstate } };
       });
-      addLogEntry({
-        type: id ? 'asset_edit' : 'asset_add',
-        message: `${id ? 'Изменена' : 'Куплена'} недвижимость «${next.description}»`,
-        details: `Стоимость ${money(next.cost)}, ипотека ${money(next.mortgage)}, поток ${money(calcRealEstatePlayerShare(next.cashFlow, next))}/мес, доля ${next.ownershipPercent}%`,
-      });
     } else {
       if (!bizForm.description.trim()) return;
       updateSession(prev => {
@@ -104,11 +94,6 @@ function AssetsLegacyScreen() {
           ? prev.assets.business.map(b => b.id === id ? { ...bizForm, id } : b)
           : [...prev.assets.business, { ...bizForm, id: generateId() }];
         return { ...prev, assets: { ...prev.assets, business } };
-      });
-      addLogEntry({
-        type: id ? 'asset_edit' : 'asset_add',
-        message: `${id ? 'Изменён' : 'Куплен'} бизнес «${bizForm.description}»`,
-        details: `Стоимость ${money(bizForm.cost)}, поток ${money(bizForm.cashFlow)}/мес`,
       });
     }
     close();
@@ -122,7 +107,6 @@ function AssetsLegacyScreen() {
       confirmText: 'Удалить',
       tone: 'danger',
     })) return;
-    const name = cat === 'stocks' ? a.stocks.find(s => s.id === id)?.name : cat === 'realEstate' ? a.realEstate.find(r => r.id === id)?.description : a.business.find(b => b.id === id)?.description;
     updateSession(prev => ({
       ...prev,
       assets: {
@@ -131,7 +115,6 @@ function AssetsLegacyScreen() {
         business: cat === 'business' ? prev.assets.business.filter(b => b.id !== id) : prev.assets.business,
       },
     }));
-    if (name) addLogEntry({ type: 'asset_remove', message: `Удалена запись «${name}»` });
     close();
   };
 
@@ -184,11 +167,6 @@ function AssetsLegacyScreen() {
       }
       if (cat === 'realEstate') return { ...prev, assets: { ...prev.assets, realEstate: prev.assets.realEstate.filter(r => r.id !== id) } };
       return { ...prev, assets: { ...prev.assets, business: prev.assets.business.filter(b => b.id !== id) } };
-    });
-    addLogEntry({
-      type: 'asset_remove',
-      message: `Продан актив «${result.title}»`,
-      details: `Продажа ${money(result.gross)}, долги ${money(result.debt)}, на руки ${money(result.net)}`,
     });
     close();
   };

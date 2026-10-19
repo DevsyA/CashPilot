@@ -19,13 +19,6 @@ function Icon({ children, ...props }: SVGProps<SVGSVGElement> & { children: Reac
   );
 }
 
-export const HomeIcon = () => (
-  <Icon>
-    <circle cx="12" cy="12" r="8" />
-    <path d="M12 7.5v9M14.6 9.6c-.5-.9-1.5-1.4-2.6-1.4-1.5 0-2.6.8-2.6 2 0 2.8 5.3 1.6 5.3 4.5 0 1.2-1.2 2.1-2.8 2.1-1.3 0-2.3-.6-2.8-1.5" />
-  </Icon>
-);
-
 export const BalanceIcon = () => (
   <Icon>
     <path d="M5 4h14v16l-2.3-1.4L14.3 20 12 18.6 9.7 20l-2.4-1.4L5 20z" />

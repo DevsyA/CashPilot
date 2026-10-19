@@ -25,7 +25,7 @@ const optionPL = (o: OptionContract, price: number) => (o.type === 'call' ? pric
 const shortPL = (s: ShortSale, price: number) => s.numberOfShares * (s.pricePerShare - price);
 
 export function OptionsScreen() {
-  const { session, updateSession, addLogEntry } = useGame();
+  const { session, updateSession } = useGame();
   const confirm = useConfirm();
   const [tab, setTab] = useState<Tab>('options');
   const [editor, setEditor] = useState<Editor>(null);
@@ -60,7 +60,6 @@ export function OptionsScreen() {
         ? prev.options.map(o => o.id === id ? { ...o, ...optForm } : o)
         : [...prev.options, { ...optForm, id: generateId(), status: 'active' }],
     }));
-    addLogEntry({ type: 'option', message: `${id ? 'Изменён' : 'Куплен'} опцион ${optForm.type} «${optForm.assetName}»`, details: `Strike ${money(optForm.strikePrice)}, контрактов ${optForm.quantity}` });
     close();
   };
 
@@ -72,7 +71,6 @@ export function OptionsScreen() {
         ? prev.shortSales.map(s => s.id === id ? { ...s, ...shortForm } : s)
         : [...prev.shortSales, { ...shortForm, id: generateId(), status: 'active' }],
     }));
-    addLogEntry({ type: 'short', message: `${id ? 'Изменена' : 'Открыта'} короткая продажа «${shortForm.assetName}»`, details: `${shortForm.numberOfShares} шт × ${money(shortForm.pricePerShare)}` });
     close();
   };
 
@@ -81,14 +79,11 @@ export function OptionsScreen() {
     updateSession(prev => kind === 'option'
       ? { ...prev, options: prev.options.filter(o => o.id !== id) }
       : { ...prev, shortSales: prev.shortSales.filter(s => s.id !== id) });
-    addLogEntry({ type: kind, message: kind === 'option' ? 'Удалён опцион' : 'Удалена короткая продажа' });
     close();
   };
 
   const expire = (id: string) => {
-    const o = options.find(x => x.id === id);
     updateSession(prev => ({ ...prev, options: prev.options.map(x => x.id === id ? { ...x, status: 'expired' } : x) }));
-    if (o) addLogEntry({ type: 'option', message: `Опцион «${o.assetName}» истёк` });
     close();
   };
 
@@ -96,12 +91,10 @@ export function OptionsScreen() {
     if (editor?.kind === 'exercise-option') {
       const o = options.find(x => x.id === editor.id); if (!o) return;
       updateSession(prev => ({ ...prev, options: prev.options.map(x => x.id === o.id ? { ...x, status: 'exercised', executionPrice: execPrice } : x) }));
-      addLogEntry({ type: 'option', message: `Опцион «${o.assetName}» исполнен`, details: `Цена ${money(execPrice)}, результат ${signedMoney(optionPL(o, execPrice))}` });
     }
     if (editor?.kind === 'exercise-short') {
       const s = shorts.find(x => x.id === editor.id); if (!s) return;
       updateSession(prev => ({ ...prev, shortSales: prev.shortSales.map(x => x.id === s.id ? { ...x, status: 'exercised', executionPrice: execPrice } : x) }));
-      addLogEntry({ type: 'short', message: `Короткая продажа «${s.assetName}» закрыта`, details: `Цена ${money(execPrice)}, результат ${signedMoney(shortPL(s, execPrice))}` });
     }
     close();
   };

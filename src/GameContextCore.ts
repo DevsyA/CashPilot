@@ -1,5 +1,5 @@
 import { createContext } from 'react';
-import type { GameLogType, GameSession, GameVersion } from './types';
+import type { GameSession, GameVersion } from './types';
 
 export interface NewSessionInit {
     gameVersion: GameVersion;
@@ -17,8 +17,6 @@ export interface GameContextType {
     createNewSession: (init?: NewSessionInit) => void;
     removeSession: (id: string) => Promise<void>;
     loadAllSessions: () => Promise<void>;
-    addLogEntry: (entry: { type: GameLogType; message: string; details?: string; diceValues?: number[] }) => void;
-    toggleLogError: (logId: string) => void;
     animation: AnimationType;
     triggerAnimation: (type: AnimationType) => void;
 }

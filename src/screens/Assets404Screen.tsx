@@ -8,7 +8,6 @@ import {
   calc404PropertyExpenses,
   can404ExitOuterCircle,
   get404PropertyCounts,
-  is404BusinessGroupCompatible,
   type Business404Type,
   type PersonalProperty404Type,
   type Stock404Asset,
@@ -56,7 +55,6 @@ const ADD_LABEL: Record<Category, string> = {
 
 const businessLabel = (type: Business404Type) => BUSINESS_TYPES.find(t => t.value === type)?.label ?? type;
 const propertyMeta = (type: PersonalProperty404Type) => PROPERTY_TYPES.find(t => t.value === type) ?? PROPERTY_TYPES[0];
-const isLarge = (type: Business404Type) => type === 'large' || type === 'corruptLarge';
 
 function groupStocks(stocks: Stock404Asset[]) {
   return STOCK_404_NAMES.map(name => {
@@ -91,7 +89,7 @@ function takeFromLots(stocks: Stock404Asset[], name: Stock404Name, quantity: num
 }
 
 export function Assets404Screen() {
-  const { session, updateSession, addLogEntry } = useGame();
+  const { session, updateSession } = useGame();
   const { intent, consumeIntent } = useNav();
   const confirm = useConfirm();
   const data = session.game404;
@@ -150,32 +148,11 @@ export function Assets404Screen() {
     if (cat === 'stocks') {
       if (stockForm.quantity <= 0) return;
       patch(g => ({ stocks: upsert(g.stocks, { ...stockForm, id: newId }, id) }));
-      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменена партия' : 'Куплены'} акции «${stockForm.name}»`, details: `${stockForm.quantity} шт × ${money(stockForm.price)}` });
     }
 
     if (cat === 'business') {
       if (!bizForm.name.trim()) return;
-      if (!outerOpen && isLarge(bizForm.type)) {
-        await notice('Внешний круг закрыт', 'Крупный бизнес откроется, когда будут квартира, машина и $50 000 пассивного дохода.');
-        return;
-      }
-      if (!is404BusinessGroupCompatible(data.business, bizForm.type, id)) {
-        await notice('Нельзя смешивать бизнесы', 'Крупные не сочетаются со средними и мелкими, средние — с мелкими.');
-        return;
-      }
-      const futureSmall = data.business.filter(x => x.type === 'small' && x.id !== id).length + (bizForm.type === 'small' ? 1 : 0);
-      if (session.income.salary > 0 && (bizForm.type !== 'small' || futureSmall > 1)) {
-        const quit = await confirm({
-          title: 'Придётся уволиться',
-          message: 'С работой можно держать только один мелкий бизнес. Средний, крупный или второй мелкий — после увольнения: зарплата обнулится.',
-          confirmText: 'Уволиться и открыть',
-          tone: 'danger',
-        });
-        if (!quit) return;
-        updateSession(prev => ({ ...prev, income: { ...prev.income, salary: 0 } }));
-      }
       patch(g => ({ business: upsert(g.business, { ...bizForm, id: newId }, id) }));
-      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменён' : 'Открыт'} бизнес «${bizForm.name}»`, details: `${businessLabel(bizForm.type)}, доход ${money(bizForm.income)}` });
     }
 
     if (cat === 'property') {
@@ -188,7 +165,6 @@ export function Assets404Screen() {
       }
       const asset = { id: newId, type: propForm.type, name: propForm.name.trim() || meta.label, cost: propForm.cost };
       patch(g => ({ property: upsert(g.property, asset, id) }));
-      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменено' : 'Куплено'} имущество «${asset.name}»`, details: `${meta.label}, ${money(asset.cost)}` });
     }
 
     if (cat === 'whims') {
@@ -202,7 +178,6 @@ export function Assets404Screen() {
       }
       const asset = { id: newId, name: whimForm.name.trim() || 'Причуда', cost: whimForm.cost };
       patch(g => ({ whims: upsert(g.whims, asset, id) }));
-      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменена' : 'Добавлена'} причуда «${asset.name}»`, details: money(asset.cost) });
     }
     close();
   };
@@ -210,7 +185,6 @@ export function Assets404Screen() {
   const remove = async (cat: Category, id: string) => {
     if (!await confirm({ title: 'Удалить запись?', message: 'Запись исчезнет без продажи — для ошибочно добавленных.', confirmText: 'Удалить', tone: 'danger' })) return;
     patch(g => ({ [cat]: (g[cat] as { id: string }[]).filter(x => x.id !== id) }) as Partial<typeof data>);
-    addLogEntry({ type: 'asset_remove', message: 'Удалена запись актива' });
     close();
   };
 
@@ -220,10 +194,7 @@ export function Assets404Screen() {
     if (!group) return;
     const qty = Math.min(deal.quantity, group.quantity);
     if (qty <= 0) return;
-    const gross = qty * deal.price;
-    const invested = investedFor(data.stocks, name, qty);
     patch(g => ({ stocks: takeFromLots(g.stocks, name, qty) }));
-    addLogEntry({ type: 'asset_remove', message: `Проданы акции «${name}»`, details: `${qty} шт × ${money(deal.price)} = ${money(gross)}, выгода ${money(gross - invested)}` });
     close();
   };
 
@@ -231,14 +202,6 @@ export function Assets404Screen() {
     const b = data.business.find(x => x.id === id);
     if (!b) return;
     patch(g => ({ business: g.business.filter(x => x.id !== id) }));
-    addLogEntry({ type: 'asset_remove', message: `Продан бизнес «${b.name}»`, details: `Получено ${money(deal.price)}` });
-    close();
-  };
-
-  const receiveDividend = (name: Stock404Name) => {
-    const group = groups.find(g => g.name === name);
-    if (!group) return;
-    addLogEntry({ type: 'income', message: `Дивиденды «${name}»`, details: `${group.quantity} шт × ${money(deal.price)} = ${money(group.quantity * deal.price)}` });
     close();
   };
 
@@ -248,7 +211,6 @@ export function Assets404Screen() {
     const qty = Math.min(deal.quantity, group.quantity);
     if (qty <= 0) return;
     patch(g => ({ stocks: [...takeFromLots(g.stocks, 'TO', qty), { id: generateId(), name: 'TP', quantity: qty, price: deal.price }] }));
-    addLogEntry({ type: 'asset_edit', message: 'TO конвертированы в TP', details: `${qty} шт × ${money(deal.price)} = ${money(qty * deal.price)}` });
     close();
   };
 
@@ -258,12 +220,7 @@ export function Assets404Screen() {
   const propExpenses = calc404PropertyExpenses(data.property);
   const whimValue = data.whims.reduce((s, x) => s + x.cost, 0);
 
-  const businessOptions = BUSINESS_TYPES.map(t => ({
-    value: t.value,
-    label: t.label,
-    disabled: !outerOpen && isLarge(t.value),
-    hint: !outerOpen && isLarge(t.value) ? 'Откроется на внешнем круге' : undefined,
-  }));
+  const businessOptions = BUSINESS_TYPES.map(t => ({ value: t.value, label: t.label }));
 
   return (
     <div className="screen screen-assets">
@@ -315,7 +272,7 @@ export function Assets404Screen() {
               onClick={() => setEditor({ kind: 'stock', name: g.name })} />
           )))}
         {activeCategory === 'business' && (data.business.length === 0
-          ? <Empty title="Бизнеса нет" text={outerOpen ? 'Крупные и средние бизнесы не сочетаются с мелкими.' : 'Пока доступны мелкий и средний бизнес.'} />
+          ? <Empty title="Бизнеса нет" text='Можно открыть любой: мелкий, средний или крупный.' />
           : data.business.map(b => (
             <ListItem key={b.id} title={b.name} meta={businessLabel(b.type)} value={`${money(b.income)}/мес`} valueTone={toneOf(b.income)}
               onClick={() => setEditor({ kind: 'view', category: 'business', id: b.id })} />
@@ -427,10 +384,10 @@ export function Assets404Screen() {
             <KeyValues rows={[{ label: 'Всего', value: money(stockForm.quantity * stockForm.price), strong: true }]} />
           </>}
           {editor.category === 'business' && <>
-            <Field label="Размер" hint={!outerOpen ? 'Крупные бизнесы откроются на внешнем круге' : 'Крупные не сочетаются со средними и мелкими'}>
+            <Field label="Размер">
               <Chips options={businessOptions} value={bizForm.type} onChange={type => setBizForm({ ...bizForm, type })} />
             </Field>
-            {session.income.salary > 0 && bizForm.type !== 'small' && <Notice tone="warn">Этот бизнес потребует уволиться — зарплата обнулится.</Notice>}
+            {session.income.salary > 0 && bizForm.type !== 'small' && <Notice tone="warn">С этим бизнесом зарплата перестанет учитываться — как после увольнения.</Notice>}
             <Field label="Название"><TextInput value={bizForm.name} onChange={name => setBizForm({ ...bizForm, name })} placeholder="Название бизнеса" /></Field>
             <Field label="Доход в месяц"><MoneyInput value={bizForm.income} onChange={income => setBizForm({ ...bizForm, income })} allowNegative /></Field>
           </>}
@@ -499,10 +456,10 @@ export function Assets404Screen() {
         const g = groups.find(x => x.name === editor.name);
         if (!g) return null;
         return (
-          <Sheet title={`Дивиденды ${g.name}`} subtitle="Разовая выплата — попадёт в журнал" onClose={close}
+          <Sheet title={`Дивиденды ${g.name}`} subtitle="Разовая выплата: получите её из банка наличными" onClose={close}
             footer={<>
               <button type="button" className="btn" onClick={close}>Отмена</button>
-              <button type="button" className="btn btn-accent" onClick={() => receiveDividend(g.name)}>Получить {money(g.quantity * deal.price)}</button>
+              <button type="button" className="btn btn-accent" onClick={close}>Получить {money(g.quantity * deal.price)}</button>
             </>}
           >
             <Field label={`На одну акцию, всего ${g.quantity} шт`}><MoneyInput value={deal.price} onChange={price => setDeal({ ...deal, price })} /></Field>

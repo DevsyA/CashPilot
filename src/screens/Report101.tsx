@@ -1,7 +1,5 @@
 import { useState } from 'react';
 import { useGame } from '../useGame';
-import { Balance303Screen } from './Balance303Screen';
-import { Balance404Screen } from './Balance404Screen';
 import {
   calcBusinessCF,
   calcDividends,
@@ -11,8 +9,10 @@ import {
   type LoanAmountsData,
 } from '../types';
 import { getFinanceSummary } from '../finance';
-import { Bars, Empty, Ledger, LedgerRow, LedgerTotal, MoneyInput, ScreenHeader, Section, Sheet, money, toneOf } from '../ui';
-import { ChildrenRow, DerivedValue, LoanRow, StatementSum } from './statementParts';
+import { Bars, Empty, LedgerRow, MoneyInput, Section, Sheet, money, toneOf } from '../ui';
+import {
+  AutoRow, ChildrenTile, LifeGrid, LoanTable, LoanTile, StatementCard, StatementCols, StatementGroup,
+} from './statementParts';
 
 type IncomeDetails = 'dividends' | 'realEstate' | 'business' | null;
 
@@ -24,8 +24,40 @@ const LOANS: { label: string; amount: keyof LoanAmountsData; payment: keyof Expe
   { label: 'Потребительский кредит', amount: 'retailDebt', payment: 'retailPayment' },
 ];
 
-function BalanceLegacyScreen() {
+function useStatement101() {
   const { session, updateSession } = useGame();
+  const setExpense = (field: keyof ExpenseStatement, value: number) =>
+    updateSession(prev => ({ ...prev, expenses: { ...prev.expenses, [field]: value } }));
+  const setLoan = (field: keyof LoanAmountsData, value: number) =>
+    updateSession(prev => ({ ...prev, loanAmounts: { ...prev.loanAmounts, [field]: value } }));
+  return { session, updateSession, setExpense, setLoan };
+}
+
+export function Life101() {
+  const { session, setExpense, setLoan } = useStatement101();
+  const { expenses, loanAmounts } = session;
+  return (
+    <LifeGrid>
+      <ChildrenTile
+        count={expenses.numberOfChildren}
+        perChild={expenses.childExpensePerChild}
+        onCount={value => setExpense('numberOfChildren', value)}
+        onPerChild={value => setExpense('childExpensePerChild', value)}
+      />
+      <LoanTile
+        label="Банковский кредит"
+        amount={loanAmounts.bankLoan}
+        payment={expenses.bankLoanPayment}
+        onAmount={value => setLoan('bankLoan', value)}
+        onPayment={value => setExpense('bankLoanPayment', value)}
+        rate={0.1}
+      />
+    </LifeGrid>
+  );
+}
+
+export function Statement101() {
+  const { session, updateSession, setExpense, setLoan } = useStatement101();
   const { income, expenses, assets, loanAmounts } = session;
   const [details, setDetails] = useState<IncomeDetails>(null);
   const summary = getFinanceSummary(session);
@@ -33,72 +65,53 @@ function BalanceLegacyScreen() {
   const dividends = calcDividends(assets);
   const realEstate = calcRealEstateCF(assets);
   const business = calcBusinessCF(assets);
-
-  const setExpense = (field: keyof ExpenseStatement, value: number) =>
-    updateSession(prev => ({ ...prev, expenses: { ...prev.expenses, [field]: value } }));
-  const setLoan = (field: keyof LoanAmountsData, value: number) =>
-    updateSession(prev => ({ ...prev, loanAmounts: { ...prev.loanAmounts, [field]: value } }));
+  const children = expenses.childExpensePerChild * expenses.numberOfChildren;
 
   return (
-    <div className="screen screen-statement">
-      <ScreenHeader title="Отчёт" subtitle="Перенесите цифры с карточки профессии. Доход от активов считается сам." />
-      <StatementSum income={summary.totalIncome} expenses={summary.totalExpenses} cashflow={summary.cashflow} />
-
-      <div className="statement-cols">
-        <Section title="Доходы">
-          <Ledger>
+    <>
+      <StatementCols>
+        <StatementCard
+          title="Доходы"
+          total={summary.totalIncome}
+          tone="pos"
+          hint="Зарплата с карточки, доход от активов считается сам"
+          footer={<><span>Из них пассивный</span><strong className="t-pos">{money(summary.passiveIncome)}</strong></>}
+        >
+          <StatementGroup>
             <LedgerRow label="Зарплата">
               <MoneyInput value={income.salary} onChange={value => updateSession(prev => ({ ...prev, income: { ...prev.income, salary: value } }))} ariaLabel="Зарплата" />
             </LedgerRow>
-            <LedgerRow label="Дивиденды и проценты" hint={`${assets.stocks.length} в портфеле`} onClick={() => setDetails('dividends')}>
-              <DerivedValue value={dividends} />
-            </LedgerRow>
-            <LedgerRow label="Недвижимость" hint={`${assets.realEstate.length} объектов`} onClick={() => setDetails('realEstate')}>
-              <DerivedValue value={realEstate} />
-            </LedgerRow>
-            <LedgerRow label="Бизнес" hint={`${assets.business.length} бизнесов`} onClick={() => setDetails('business')}>
-              <DerivedValue value={business} />
-            </LedgerRow>
-          </Ledger>
-          <LedgerTotal label="Всего доходов" value={summary.totalIncome} />
-          <LedgerTotal label="Из них пассивный" value={summary.passiveIncome} tone="pos" />
-        </Section>
+          </StatementGroup>
+          <StatementGroup title="Активы">
+            <AutoRow label="Дивиденды и проценты" hint={`${assets.stocks.length} в портфеле`} value={dividends} onClick={() => setDetails('dividends')} />
+            <AutoRow label="Недвижимость" hint={`${assets.realEstate.length} объектов`} value={realEstate} onClick={() => setDetails('realEstate')} />
+            <AutoRow label="Бизнес" hint={`${assets.business.length} бизнесов`} value={business} onClick={() => setDetails('business')} />
+          </StatementGroup>
+        </StatementCard>
 
-        <Section title="Расходы">
-          <Ledger>
+        <StatementCard title="Расходы" total={summary.totalExpenses} tone="neg" hint="Ежемесячные платежи с карточки профессии">
+          <StatementGroup>
             <LedgerRow label="Налоги">
               <MoneyInput value={expenses.taxes} onChange={value => setExpense('taxes', value)} ariaLabel="Налоги" />
             </LedgerRow>
-            {LOANS.map(loan => (
-              <LoanRow
-                key={loan.amount}
-                label={loan.label}
-                amount={loanAmounts[loan.amount]}
-                payment={expenses[loan.payment] as number}
-                onAmount={value => setLoan(loan.amount, value)}
-                onPayment={value => setExpense(loan.payment, value)}
-              />
-            ))}
             <LedgerRow label="Прочие расходы">
               <MoneyInput value={expenses.otherExpenses} onChange={value => setExpense('otherExpenses', value)} ariaLabel="Прочие расходы" />
             </LedgerRow>
-            <ChildrenRow
-              count={expenses.numberOfChildren}
-              perChild={expenses.childExpensePerChild}
-              onCount={value => setExpense('numberOfChildren', value)}
-              onPerChild={value => setExpense('childExpensePerChild', value)}
-            />
-            <LoanRow
-              label="Банковский кредит"
-              amount={loanAmounts.bankLoan}
-              payment={expenses.bankLoanPayment}
-              onAmount={value => setLoan('bankLoan', value)}
-              onPayment={value => setExpense('bankLoanPayment', value)}
-            />
-          </Ledger>
-          <LedgerTotal label="Всего расходов" value={summary.totalExpenses} tone="neg" />
-        </Section>
-      </div>
+          </StatementGroup>
+          <LoanTable rows={LOANS.map(loan => ({
+            key: loan.amount,
+            label: loan.label,
+            amount: loanAmounts[loan.amount],
+            payment: expenses[loan.payment] as number,
+            onAmount: value => setLoan(loan.amount, value),
+            onPayment: value => setExpense(loan.payment, value),
+          }))} />
+          <StatementGroup title="Из блока выше">
+            <AutoRow label="Дети" hint={`${expenses.numberOfChildren} × ${money(expenses.childExpensePerChild)}`} value={children} tone="neg" />
+            <AutoRow label="Банковский кредит" hint={`остаток ${money(loanAmounts.bankLoan)}`} value={expenses.bankLoanPayment} tone="neg" />
+          </StatementGroup>
+        </StatementCard>
+      </StatementCols>
 
       <Section title="Структура" className="section-structure">
         <div className="structure-grid">
@@ -122,7 +135,7 @@ function BalanceLegacyScreen() {
                 { label: 'Налоги и прочее', value: expenses.taxes + expenses.otherExpenses, tone: 'coral' },
                 { label: 'Ипотека и образование', value: expenses.homeMortgagePayment + expenses.schoolLoanPayment, tone: 'coral' },
                 { label: 'Погашаемые кредиты', value: expenses.carLoanPayment + expenses.creditCardPayment + expenses.retailPayment + expenses.bankLoanPayment, tone: 'coral' },
-                { label: 'Дети', value: expenses.childExpensePerChild * expenses.numberOfChildren, tone: 'coral' },
+                { label: 'Дети', value: children, tone: 'coral' },
               ]}
             />
           </div>
@@ -138,7 +151,7 @@ function BalanceLegacyScreen() {
           <IncomeBreakdown kind={details} />
         </Sheet>
       )}
-    </div>
+    </>
   );
 }
 
@@ -172,11 +185,4 @@ function IncomeBreakdown({ kind }: { kind: Exclude<IncomeDetails, null> }) {
       ))}
     </ul>
   );
-}
-
-export function BalanceScreen() {
-  const { session } = useGame();
-  if (session.gameVersion === '303') return <Balance303Screen />;
-  if (session.gameVersion === '404') return <Balance404Screen />;
-  return <BalanceLegacyScreen />;
 }

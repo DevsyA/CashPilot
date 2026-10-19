@@ -38,7 +38,7 @@ const EMPTY_CAR = { name: '', purchasePrice: 0 };
 const EMPTY_LAND = { acres: 0, pricePerAcre: 0 };
 
 export function Assets303Screen() {
-  const { session, updateSession, addLogEntry } = useGame();
+  const { session, updateSession } = useGame();
   const { intent, consumeIntent } = useNav();
   const confirm = useConfirm();
   const data = session.game303;
@@ -97,12 +97,10 @@ export function Assets303Screen() {
     if (cat === 'stocks') {
       if (!stockForm.name.trim()) return;
       patch303(g => ({ stocks: upsert(g.stocks, { ...stockForm, id: newId }, id) }));
-      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменены' : 'Куплены'} акции «${stockForm.name}»`, details: `${stockForm.quantity} шт × ${money(stockForm.price)}` });
     } else if (cat === 'realEstate') {
       if (!reForm.description.trim()) return;
       const loanPrincipal = Math.max(0, reForm.cost - reForm.downPayment);
       patch303(g => ({ realEstate: upsert(g.realEstate, { ...reForm, loanPrincipal, id: newId }, id) }));
-      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменена' : 'Куплена'} недвижимость «${reForm.description}»`, details: `Стоимость ${money(reForm.cost)}, кредит ${money(loanPrincipal)}` });
     } else if (cat === 'business') {
       if (!bizForm.name.trim()) return;
       const editing = data.business.find(x => x.id === id);
@@ -119,15 +117,12 @@ export function Assets303Screen() {
         updateSession(prev => ({ ...prev, income: { ...prev.income, salary: 0 } }));
       }
       patch303(g => ({ business: upsert(g.business, { ...bizForm, id: newId }, id) }));
-      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменён' : 'Открыт'} бизнес «${bizForm.name}»`, details: `Доход ${money(bizForm.income)}/мес` });
     } else if (cat === 'cars') {
       if (!carForm.name.trim()) return;
       patch303(g => ({ cars: upsert(g.cars, { ...carForm, id: newId }, id) }));
-      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменён' : 'Куплен'} автомобиль «${carForm.name}»`, details: money(carForm.purchasePrice) });
     } else {
       if (landForm.acres <= 0) return;
       patch303(g => ({ land: upsert(g.land, { ...landForm, id: newId }, id) }));
-      addLogEntry({ type: id ? 'asset_edit' : 'asset_add', message: `${id ? 'Изменена' : 'Куплена'} земля`, details: `${landForm.acres} акров × ${money(landForm.pricePerAcre)}` });
     }
     close();
   };
@@ -135,7 +130,6 @@ export function Assets303Screen() {
   const remove = async (cat: Category, id: string) => {
     if (!await confirm({ title: 'Удалить запись?', message: 'Актив исчезнет без продажи — для ошибочно добавленных записей.', confirmText: 'Удалить', tone: 'danger' })) return;
     patch303(g => ({ [cat]: (g[cat] as { id: string }[]).filter(x => x.id !== id) }) as Partial<typeof data>);
-    addLogEntry({ type: 'asset_remove', message: 'Удалена запись актива' });
     close();
   };
 
@@ -178,12 +172,6 @@ export function Assets303Screen() {
       if (cat === 'realEstate') return { realEstate: g.realEstate.filter(x => x.id !== id) };
       return { cars: g.cars.filter(x => x.id !== id) };
     });
-    const net = r.gross - r.debt;
-    addLogEntry({
-      type: 'asset_remove',
-      message: `Продан актив «${r.title}»`,
-      details: `Продажа ${money(r.gross)}, вложено ${money(r.invested)}, долги ${money(r.debt)}, на руки ${money(net)}, выгода ${money(net - r.invested)}`,
-    });
     close();
   };
 
@@ -196,7 +184,6 @@ export function Assets303Screen() {
     const nextPrincipal = Math.max(0, asset.loanPrincipal - amount);
     const nextPayment = nextPrincipal === 0 ? 0 : paydown.newPayment;
     patch303(g => ({ realEstate: g.realEstate.map(x => x.id === asset.id ? { ...x, loanPrincipal: nextPrincipal, loanPayment: nextPayment } : x) }));
-    addLogEntry({ type: 'asset_edit', message: `Погашен кредит «${asset.description}»`, details: `Погашено ${money(amount)}, остаток ${money(nextPrincipal)}` });
     close();
   };
 

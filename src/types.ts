@@ -114,23 +114,6 @@ export interface AssetsData {
   business: BusinessAsset[];
 }
 
-// --- Лог игры ---
-export type GameLogType =
-  | 'dice' | 'asset_add' | 'asset_remove' | 'asset_edit'
-  | 'expense' | 'income' | 'option' | 'short'
-  | 'payday' | 'rat_race_exit' | 'child' | 'other';
-
-export interface GameLogEntry {
-  id: string;
-  timestamp: number;
-  turnNumber: number;
-  type: GameLogType;
-  message: string;
-  details?: string;
-  diceValues?: number[];
-  isError: boolean;
-}
-
 // --- Скоростная дорожка ---
 export interface FastTrackAsset {
   id: string;
@@ -296,7 +279,6 @@ export interface GameSession {
   showCalculatorTab: boolean;
   usePlayerColorAccent: boolean;
   // Game Log
-  gameLog: GameLogEntry[];
   turnNumber: number;
   // Скоростная дорожка
   fastTrack: FastTrackData | null;
@@ -511,16 +493,6 @@ export function calc404Expenses(data: Game404Data): number {
   );
 }
 
-export function is404BusinessGroupCompatible(existing: Business404Asset[], nextType: Business404Type, editingId?: string | null): boolean {
-  const nextGroup = nextType === 'corruptLarge' || nextType === 'large' ? 'large' : nextType;
-  return existing
-    .filter(asset => asset.id !== editingId)
-    .every(asset => {
-      const group = asset.type === 'corruptLarge' || asset.type === 'large' ? 'large' : asset.type;
-      return group === nextGroup;
-    });
-}
-
 export function can404ExitOuterCircle(data: Game404Data): boolean {
   const propertyCounts = get404PropertyCounts(data.property);
   return (
@@ -606,7 +578,6 @@ export function createDefaultSession(): GameSession {
     shortSales: [],
     showCalculatorTab: true,
     usePlayerColorAccent: true,
-    gameLog: [],
     turnNumber: 1,
     fastTrack: null,
     game303: createDefault303Data(),

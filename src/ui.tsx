@@ -151,6 +151,7 @@ export function MoneyInput({
         placeholder={placeholder}
         disabled={disabled}
         aria-label={ariaLabel}
+        onFocus={event => event.target.select()}
         onChange={event => {
           const next = Number(event.target.value) || 0;
           onChange(allowNegative ? next : Math.max(0, next));
@@ -279,10 +280,6 @@ export function Toggle({ checked, onChange, label, hint }: { checked: boolean; o
 
 /* ---------- statement ledger ---------- */
 
-export function Ledger({ children }: { children: ReactNode }) {
-  return <div className="ledger">{children}</div>;
-}
-
 export function LedgerRow({ label, hint, children, onClick }: { label: string; hint?: ReactNode; children: ReactNode; onClick?: () => void }) {
   const content = (
     <>
@@ -297,15 +294,6 @@ export function LedgerRow({ label, hint, children, onClick }: { label: string; h
     return <button type="button" className="ledger-row is-link" onClick={onClick}>{content}</button>;
   }
   return <div className="ledger-row">{content}</div>;
-}
-
-export function LedgerTotal({ label, value, tone }: { label: string; value: number; tone?: 'pos' | 'neg' }) {
-  return (
-    <div className="ledger-total">
-      <span>{label}</span>
-      <strong className={tone ? `t-${tone}` : ''}>{money(value)}</strong>
-    </div>
-  );
 }
 
 /* ---------- lists ---------- */
