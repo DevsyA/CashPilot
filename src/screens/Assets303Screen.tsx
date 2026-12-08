@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useGame } from '../useGame';
+import { PaydayReminder } from './PaydayReminder';
 import { useConfirm } from '../useConfirm';
 import { useNav } from '../nav';
 import {
@@ -102,7 +103,7 @@ export function Assets303Screen() {
       const loanPrincipal = Math.max(0, reForm.cost - reForm.downPayment);
       patch303(g => ({ realEstate: upsert(g.realEstate, { ...reForm, loanPrincipal, id: newId }, id) }));
     } else if (cat === 'business') {
-      if (!bizForm.name.trim()) return;
+      const name = bizForm.name.trim() || (bizForm.type === 'small' ? 'Мелкий бизнес' : 'Крупный бизнес');
       const editing = data.business.find(x => x.id === id);
       const smallCount = data.business.filter(x => x.type === 'small').length;
       const futureSmall = smallCount - (editing?.type === 'small' ? 1 : 0) + (bizForm.type === 'small' ? 1 : 0);
@@ -116,7 +117,7 @@ export function Assets303Screen() {
         if (!quit) return;
         updateSession(prev => ({ ...prev, income: { ...prev.income, salary: 0 } }));
       }
-      patch303(g => ({ business: upsert(g.business, { ...bizForm, id: newId }, id) }));
+      patch303(g => ({ business: upsert(g.business, { ...bizForm, name, id: newId }, id) }));
     } else if (cat === 'cars') {
       if (!carForm.name.trim()) return;
       patch303(g => ({ cars: upsert(g.cars, { ...carForm, id: newId }, id) }));
@@ -206,6 +207,7 @@ export function Assets303Screen() {
   return (
     <div className="screen screen-assets">
       <ScreenHeader title="Активы" subtitle={<>Пассивный доход <b className="t-pos">{money(reIncome + bizIncome)}</b> в месяц</>} />
+      <PaydayReminder />
 
       <Segmented
         value={category}
@@ -334,7 +336,7 @@ export function Assets303Screen() {
             <Field label="Размер">
               <Chips options={[{ value: 'small', label: 'Мелкий' }, { value: 'large', label: 'Крупный' }]} value={bizForm.type} onChange={type => setBizForm({ ...bizForm, type })} />
             </Field>
-            <Field label="Название"><TextInput value={bizForm.name} onChange={name => setBizForm({ ...bizForm, name })} placeholder="Название бизнеса" /></Field>
+            <Field label="Название (необязательно)"><TextInput value={bizForm.name} onChange={name => setBizForm({ ...bizForm, name })} placeholder={bizForm.type === 'small' ? 'Мелкий бизнес' : 'Крупный бизнес'} /></Field>
             <Field label="Доход в месяц"><MoneyInput value={bizForm.income} onChange={income => setBizForm({ ...bizForm, income })} allowNegative /></Field>
           </>}
           {editor.category === 'realEstate' && <>

@@ -3,14 +3,17 @@ import {
   calc404BusinessIncome,
   calc404PropertyExpenses,
   clamp404Debt,
+  get404Children,
+  get404PaidChildren,
   get404PropertyCounts,
+  type Gender404,
   type Expenses404Data,
   type Game404Data,
 } from '../types';
 import { getFinanceSummary } from '../finance';
 import { Bars, LedgerRow, MoneyInput, Section, money } from '../ui';
 import {
-  AutoRow, ChildrenTile, DebtTile, LifeGrid, LoanTile, MarriageTile, StatementCard, StatementCols, StatementGroup,
+  AutoRow, ChildrenTile, DebtTile, LifeGrid, LoanTile, FamilyTile, StatementCard, StatementCols, StatementGroup,
 } from './statementParts';
 import { useNav } from '../nav';
 
@@ -28,21 +31,46 @@ const LIVING_ROWS: { key: ExpenseField; label: string; coveredBy?: 'apartment' |
 
 function useStatement404() {
   const { session, updateSession } = useGame();
-  const setGame404 = <K extends keyof Game404Data>(field: K, value: Game404Data[K]) =>
-    updateSession(prev => ({ ...prev, game404: { ...prev.game404, [field]: value } }));
   const setExpense = (field: ExpenseField, value: number) =>
     updateSession(prev => ({ ...prev, game404: { ...prev.game404, expenses: { ...prev.game404.expenses, [field]: Math.max(0, value) } } }));
-  return { session, updateSession, setGame404, setExpense };
+  return { session, updateSession, setExpense };
+}
+
+function childrenNote(data: Game404Data): string {
+  if (data.gender === 'male') {
+    return data.isMarried ? 'При разводе дети теряются' : 'У мужчины дети появляются только в браке';
+  }
+  return data.isMarried ? 'Пока вы замужем, за детей платит муж' : `${money(CHILD_EXPENSE)} в месяц на каждого`;
 }
 
 export function Life404() {
-  const { session, setGame404, setExpense } = useStatement404();
+  const { session, updateSession, setExpense } = useStatement404();
   const data = session.game404;
+  const setGame404 = (patch: Partial<Game404Data>) => updateSession(prev => {
+    const next = { ...prev.game404, ...patch };
+    // У мужчины вне брака детей нет: при разводе (или смене пола на мужской) они теряются.
+    if (next.gender === 'male' && !next.isMarried) next.children = 0;
+    return { ...prev, game404: next };
+  });
+
   return (
     <LifeGrid>
-      <ChildrenTile count={data.children} perChild={CHILD_EXPENSE} onCount={value => setGame404('children', Math.min(8, value))} max={8} />
-      <MarriageTile married={data.isMarried} onChange={value => setGame404('isMarried', value)} />
-      <DebtTile amount={data.debt} onChange={value => setGame404('debt', clamp404Debt(value))} />
+      <ChildrenTile
+        count={get404Children(data)}
+        paidCount={get404PaidChildren(data)}
+        perChild={CHILD_EXPENSE}
+        onCount={value => setGame404({ children: Math.min(8, value) })}
+        max={8}
+        locked={data.gender === 'male' && !data.isMarried}
+        note={childrenNote(data)}
+      />
+      <FamilyTile
+        married={data.isMarried}
+        onMarried={isMarried => setGame404({ isMarried })}
+        gender={data.gender}
+        onGender={(gender: Gender404) => setGame404({ gender })}
+      />
+      <DebtTile amount={data.debt} onChange={value => setGame404({ debt: clamp404Debt(value) })} />
       <LoanTile
         amount={data.expenses.loanAmount}
         payment={data.expenses.loanPayment}
@@ -96,7 +124,7 @@ export function Statement404() {
             })}
           </StatementGroup>
           <StatementGroup title="Считается само">
-            <AutoRow label="Дети" hint={`${data.children} × ${money(CHILD_EXPENSE)}`} value={data.children * CHILD_EXPENSE} tone="neg" />
+            <AutoRow label="Дети" hint={data.gender === 'female' && data.isMarried && data.children > 0 ? 'платит муж' : `${get404PaidChildren(data)} × ${money(CHILD_EXPENSE)}`} value={get404PaidChildren(data) * CHILD_EXPENSE} tone="neg" />
             <AutoRow label="Платёж по кредиту" hint={`остаток ${money(data.expenses.loanAmount)}`} value={data.expenses.loanPayment} tone="neg" />
             <AutoRow label="Содержание имущества" hint={`${data.property.length} предметов`} value={propertyExpenses} tone="neg" onClick={() => navigate('assets')} />
           </StatementGroup>
@@ -117,7 +145,7 @@ export function Statement404() {
             <Bars empty="Расходов пока нет" items={[
               { label: 'Быт', value: living, tone: 'coral' },
               { label: 'Кредит', value: data.expenses.loanPayment, tone: 'coral' },
-              { label: 'Дети', value: data.children * CHILD_EXPENSE, tone: 'coral' },
+              { label: 'Дети', value: get404PaidChildren(data) * CHILD_EXPENSE, tone: 'coral' },
               { label: 'Имущество', value: propertyExpenses, tone: 'coral' },
             ]} />
           </div>

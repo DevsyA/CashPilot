@@ -49,7 +49,6 @@ export function DiceRoller() {
     const diceSettings = session.dice ?? {
         color: '#1d293b',
         animation: 'classic',
-        showRatAnimation: true,
         soundEnabled: false,
         voiceEnabled: false,
     };
@@ -57,19 +56,14 @@ export function DiceRoller() {
     const [values, setValues] = useState<number[]>([]);
     const [rolling, setRolling] = useState(false);
     const [open, setOpen] = useState(false);
-    const [moveTotal, setMoveTotal] = useState(0);
-    const [moveTrackCells, setMoveTrackCells] = useState(6);
-    const [moveRunId, setMoveRunId] = useState(0);
     const [sixStreak, setSixStreak] = useState(0);
     const [luckyMessage, setLuckyMessage] = useState('');
     const [rollLocked, setRollLocked] = useState(false);
     const cooldownTimerRef = useRef<number | null>(null);
-    const moveTimerRef = useRef<number | null>(null);
     const audioContextRef = useRef<AudioContext | null>(null);
 
     useEffect(() => () => {
         if (cooldownTimerRef.current) window.clearTimeout(cooldownTimerRef.current);
-        if (moveTimerRef.current) window.clearTimeout(moveTimerRef.current);
     }, []);
 
     const playRollSound = useCallback(() => {
@@ -133,16 +127,6 @@ export function DiceRoller() {
 
                 const total = finals.reduce((a, b) => a + b, 0);
                 speakMove(total);
-                const trackCells = diceCount * 6;
-                if (moveTimerRef.current) window.clearTimeout(moveTimerRef.current);
-                setMoveTotal(0);
-                setMoveTotal(total);
-                setMoveTrackCells(trackCells);
-                setMoveRunId(prev => prev + 1);
-                moveTimerRef.current = window.setTimeout(() => {
-                    setMoveTotal(0);
-                    moveTimerRef.current = null;
-                }, Math.min(4200, 1200 + total * 190));
 
                 if (diceCount === 1 && finals[0] === 6) {
                     const nextStreak = sixStreak + 1;
@@ -253,35 +237,6 @@ export function DiceRoller() {
                 </div>
             )}
 
-            {moveTotal > 0 && diceSettings.showRatAnimation && (
-                <div
-                    key={moveRunId}
-                    className="rat-move-overlay"
-                    style={{
-                        '--steps': moveTrackCells,
-                        '--progress': moveTotal / moveTrackCells,
-                        '--duration': `${Math.min(3000, 900 + moveTotal * 130)}ms`,
-                    } as CSSProperties}
-                >
-                    <div className="rat-move-card">
-                        <div className="rat-track" aria-hidden="true">
-                            {Array.from({ length: moveTrackCells }).map((_, index) => (
-                                <span key={index} className="rat-cell" />
-                            ))}
-                            <span className="rat-runner">
-                                <span className="rat-tail" />
-                                <span className="rat-body" />
-                                <span className="rat-head" />
-                                <span className="rat-ear" />
-                            </span>
-                        </div>
-                        <div className="rat-move-text">
-                            <strong>+{moveTotal} клеток</strong>
-                            <span>игрок двигается по полю</span>
-                        </div>
-                    </div>
-                </div>
-            )}
         </>
     );
 }

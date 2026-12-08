@@ -64,7 +64,6 @@ function migrateSession(s: GameSession): GameSession {
         dice: {
             color: s.dice?.color ?? '#1d293b',
             animation: diceAnimation,
-            showRatAnimation: s.dice?.showRatAnimation ?? true,
             soundEnabled: s.dice?.soundEnabled ?? false,
             voiceEnabled: s.dice?.voiceEnabled ?? false,
         },
@@ -168,6 +167,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
                 gameVersion: init.gameVersion,
                 gameVersionLocked: init.gameVersion === '303' || init.gameVersion === '404',
                 profile: { ...base.profile, profession: init.profession, playerColor: init.playerColor },
+                game404: { ...base.game404, gender: init.gender ?? base.game404.gender },
             }
             : base;
         setSession(ns);

@@ -1,10 +1,12 @@
 import { createContext } from 'react';
-import type { GameSession, GameVersion } from './types';
+import type { Gender404, GameSession, GameVersion } from './types';
 
 export interface NewSessionInit {
     gameVersion: GameVersion;
     profession: string;
     playerColor: string;
+    /** только для Cashflow 404 */
+    gender?: Gender404;
 }
 
 export type AnimationType = 'coins' | 'confetti' | 'shimmer' | 'vortex' | null;

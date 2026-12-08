@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
+import { PaydayReminder } from './PaydayReminder';
 import { useNav } from '../nav';
 import {
   STOCK_404_NAMES,
@@ -98,7 +99,7 @@ export function Assets404Screen() {
   const [editor, setEditor] = useState<Editor>(null);
 
   const [stockForm, setStockForm] = useState<{ name: Stock404Name; quantity: number; price: number }>({ name: 'HGM', quantity: 0, price: 0 });
-  const [bizForm, setBizForm] = useState<{ type: Business404Type; name: string; income: number }>({ type: 'small', name: '', income: 0 });
+  const [bizForm, setBizForm] = useState<{ type: Business404Type; name: string; income: number; cost: number }>({ type: 'small', name: '', income: 0, cost: 0 });
   const [propForm, setPropForm] = useState<{ type: PersonalProperty404Type; name: string; cost: number }>({ type: 'apartment', name: '', cost: 0 });
   const [whimForm, setWhimForm] = useState({ name: '', cost: 0 });
   const [deal, setDeal] = useState({ quantity: 0, price: 0 });
@@ -114,7 +115,7 @@ export function Assets404Screen() {
       setStockForm(s ? { name: s.name, quantity: s.quantity, price: s.price } : { name: 'HGM', quantity: 0, price: 0 });
     } else if (cat === 'business') {
       const b = id ? data.business.find(x => x.id === id) : null;
-      setBizForm(b ? { type: b.type, name: b.name, income: b.income } : { type: data.business[0]?.type === 'medium' ? 'medium' : 'small', name: '', income: 0 });
+      setBizForm(b ? { type: b.type, name: b.name, income: b.income, cost: b.cost ?? 0 } : { type: 'small', name: '', income: 0, cost: 0 });
     } else if (cat === 'property') {
       const p = id ? data.property.find(x => x.id === id) : null;
       setPropForm(p ? { type: p.type, name: p.name, cost: p.cost } : { type: 'apartment', name: '', cost: 0 });
@@ -151,8 +152,8 @@ export function Assets404Screen() {
     }
 
     if (cat === 'business') {
-      if (!bizForm.name.trim()) return;
-      patch(g => ({ business: upsert(g.business, { ...bizForm, id: newId }, id) }));
+      const name = bizForm.name.trim() || `${businessLabel(bizForm.type)} бизнес`;
+      patch(g => ({ business: upsert(g.business, { ...bizForm, name, id: newId }, id) }));
     }
 
     if (cat === 'property') {
@@ -217,6 +218,19 @@ export function Assets404Screen() {
   /* ---------- derived ---------- */
   const stockValue = data.stocks.reduce((s, x) => s + x.quantity * x.price, 0);
   const bizIncome = calc404BusinessIncome(data.business);
+  const bizCost = data.business.reduce((s, x) => s + (x.cost ?? 0), 0);
+  const smallBusiness = data.business.filter(x => x.type === 'small');
+
+  const sellAllSmall = async () => {
+    const income = calc404BusinessIncome(smallBusiness);
+    if (!await confirm({
+      title: 'Продать весь мелкий бизнес?',
+      message: `Уйдут ${smallBusiness.length} шт., доход ${money(income)} в месяц пропадёт.`,
+      confirmText: 'Продать все',
+      tone: 'danger',
+    })) return;
+    patch(g => ({ business: g.business.filter(x => x.type !== 'small') }));
+  };
   const propExpenses = calc404PropertyExpenses(data.property);
   const whimValue = data.whims.reduce((s, x) => s + x.cost, 0);
 
@@ -225,6 +239,7 @@ export function Assets404Screen() {
   return (
     <div className="screen screen-assets">
       <ScreenHeader title="Активы" subtitle={<>Доход бизнеса <b className="t-pos">{money(bizIncome)}</b>, содержание имущества <b className="t-neg">{money(propExpenses)}</b></>} />
+      <PaydayReminder />
 
       <Segmented
         value={activeCategory}
@@ -240,6 +255,7 @@ export function Assets404Screen() {
       {activeCategory === 'stocks' && <div className="cat-summary"><div><span>Стоимость акций</span><strong>{money(stockValue)}</strong></div></div>}
       {activeCategory === 'business' && (
         <div className="cat-summary">
+          <div><span>Стоимость всех</span><strong>{money(bizCost)}</strong></div>
           <div><span>Доход в месяц</span><strong className="t-pos">{money(bizIncome)}</strong></div>
           <div><span>Зарплата</span><strong>{data.business.some(b => b.type !== 'small') || data.business.filter(b => b.type === 'small').length > 1 ? 'уволены' : money(session.income.salary)}</strong></div>
         </div>
@@ -262,6 +278,11 @@ export function Assets404Screen() {
       )}
 
       <AddButton onClick={() => openForm(activeCategory)}>{ADD_LABEL[activeCategory]}</AddButton>
+      {activeCategory === 'business' && smallBusiness.length > 0 && (
+        <button type="button" className="btn btn-sm sell-all-btn" onClick={sellAllSmall}>
+          Продать весь мелкий бизнес ({smallBusiness.length})
+        </button>
+      )}
 
       <div className="list">
         {activeCategory === 'stocks' && (groups.length === 0
@@ -275,6 +296,7 @@ export function Assets404Screen() {
           ? <Empty title="Бизнеса нет" text='Можно открыть любой: мелкий, средний или крупный.' />
           : data.business.map(b => (
             <ListItem key={b.id} title={b.name} meta={businessLabel(b.type)} value={`${money(b.income)}/мес`} valueTone={toneOf(b.income)}
+              sub={b.cost ? `стоимость ${money(b.cost)}` : undefined}
               onClick={() => setEditor({ kind: 'view', category: 'business', id: b.id })} />
           )))}
         {activeCategory === 'property' && (data.property.length === 0
@@ -388,8 +410,11 @@ export function Assets404Screen() {
               <Chips options={businessOptions} value={bizForm.type} onChange={type => setBizForm({ ...bizForm, type })} />
             </Field>
             {session.income.salary > 0 && bizForm.type !== 'small' && <Notice tone="warn">С этим бизнесом зарплата перестанет учитываться — как после увольнения.</Notice>}
-            <Field label="Название"><TextInput value={bizForm.name} onChange={name => setBizForm({ ...bizForm, name })} placeholder="Название бизнеса" /></Field>
-            <Field label="Доход в месяц"><MoneyInput value={bizForm.income} onChange={income => setBizForm({ ...bizForm, income })} allowNegative /></Field>
+            <Field label="Название (необязательно)"><TextInput value={bizForm.name} onChange={name => setBizForm({ ...bizForm, name })} placeholder={`${businessLabel(bizForm.type)} бизнес`} /></Field>
+            <FieldRow>
+              <Field label="Доход в месяц"><MoneyInput value={bizForm.income} onChange={income => setBizForm({ ...bizForm, income })} allowNegative /></Field>
+              <Field label="Стоимость (необяз.)"><MoneyInput value={bizForm.cost} onChange={cost => setBizForm({ ...bizForm, cost })} /></Field>
+            </FieldRow>
           </>}
           {editor.category === 'property' && <>
             <Field label="Что покупаете" hint={`Содержание ${money(propertyMeta(propForm.type).expense)} в месяц, максимум ${propertyMeta(propForm.type).limit}`}>

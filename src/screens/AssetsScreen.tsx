@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
+import { PaydayReminder } from './PaydayReminder';
 import { useNav } from '../nav';
 import { Assets303Screen } from './Assets303Screen';
 import { Assets404Screen } from './Assets404Screen';
@@ -88,11 +89,11 @@ function AssetsLegacyScreen() {
         return { ...prev, assets: { ...prev.assets, realEstate } };
       });
     } else {
-      if (!bizForm.description.trim()) return;
+      const next = { ...bizForm, description: bizForm.description.trim() || 'Бизнес' };
       updateSession(prev => {
         const business = id
-          ? prev.assets.business.map(b => b.id === id ? { ...bizForm, id } : b)
-          : [...prev.assets.business, { ...bizForm, id: generateId() }];
+          ? prev.assets.business.map(b => b.id === id ? { ...next, id } : b)
+          : [...prev.assets.business, { ...next, id: generateId() }];
         return { ...prev, assets: { ...prev.assets, business } };
       });
     }
@@ -185,6 +186,7 @@ function AssetsLegacyScreen() {
   return (
     <div className="screen screen-assets">
       <ScreenHeader title="Активы" subtitle={<>Пассивный доход <b className="t-pos">{money(calcPassiveIncome(a))}</b> в месяц</>} />
+      <PaydayReminder />
 
       <Segmented
         value={category}
@@ -361,7 +363,7 @@ function AssetsLegacyScreen() {
           </>}
 
           {editor.category === 'business' && <>
-            <Field label="Название">
+            <Field label="Название (необязательно)">
               <TextInput value={bizForm.description} onChange={description => setBizForm({ ...bizForm, description })} placeholder="Например, автомойка" />
             </Field>
             <Chips options={BUSINESS_TEMPLATES.map(v => ({ value: v, label: v }))} value={bizForm.description} onChange={description => setBizForm({ ...bizForm, description })} />

@@ -170,6 +170,28 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 
 .row-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 
+/* =================== Payday reminder (assets) =================== */
+.payday-reminder {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  border-radius: var(--radius);
+  background: radial-gradient(90% 140% at 100% 0%, var(--accent-soft), transparent 60%), var(--felt);
+  color: var(--text-secondary);
+  transition: border-color 0.15s;
+}
+.payday-reminder:hover { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.payday-reminder.is-neg { border-color: color-mix(in srgb, var(--coral) 40%, transparent); background: var(--felt); }
+.pr-copy { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.pr-label { color: var(--text-primary); font-family: var(--font-display); font-size: 13px; font-weight: 600; }
+.pr-hint { color: var(--text-muted); font-size: 12px; line-height: 1.35; }
+.pr-value { color: var(--accent-strong); font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap; }
+.payday-reminder.is-neg .pr-value { color: var(--coral); }
+
 /* =================== Report head =================== */
 .home-version { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
 .player-dot { display: inline-block; width: 12px; height: 12px; flex: 0 0 12px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
@@ -478,8 +500,15 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .life-steps button:disabled { opacity: 0.35; }
 .life-tile .limit-bar { margin-top: 0; }
 
-.life-marriage { cursor: pointer; transition: border-color 0.2s, background 0.2s; }
+.life-marriage { transition: border-color 0.2s, background 0.2s; }
 .life-marriage:hover { border-color: var(--border-strong); }
+.life-marriage-btn { display: grid; gap: 6px; width: 100%; text-align: left; }
+.life-marriage .life-rings { height: 40px; }
+.life-gender { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 999px; background: var(--felt-sunken); }
+.life-gender button { min-height: 30px; padding: 0 4px; border-radius: 999px; color: var(--text-muted); font-size: 12px; font-weight: 600; text-align: center; white-space: nowrap; transition: background 0.15s, color 0.15s; }
+.life-gender button:hover { color: var(--text-primary); }
+.life-gender button.is-on { background: var(--surface-muted); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.life-tile.is-locked .stepper { opacity: 0.5; }
 .life-marriage.is-on {
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
   background: radial-gradient(120% 90% at 100% 0%, var(--accent-soft), transparent 60%), var(--felt);
@@ -838,3 +867,4 @@ input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
 }
+.sell-all-btn { width: 100%; margin-top: 8px; }

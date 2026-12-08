@@ -212,6 +212,8 @@ export interface Business404Asset {
   type: Business404Type;
   name: string;
   income: number;
+  /** стоимость при покупке, указывать необязательно */
+  cost?: number;
 }
 
 export type PersonalProperty404Type = 'apartment' | 'car' | 'cottage' | 'yacht' | 'plane';
@@ -239,8 +241,11 @@ export interface Expenses404Data {
   loanPayment: number;
 }
 
+export type Gender404 = 'male' | 'female';
+
 export interface Game404Data {
   cash: number;
+  gender: Gender404;
   isMarried: boolean;
   children: number;
   whims: Whim404Asset[];
@@ -264,7 +269,6 @@ export interface GameSession {
   dice: {
     color: string;
     animation: DiceAnimationStyle;
-    showRatAnimation: boolean;
     soundEnabled: boolean;
     voiceEnabled: boolean;
   };
@@ -415,6 +419,7 @@ export function calc303TotalDebt(debt: number): number {
 export function createDefault404Data(): Game404Data {
   return {
     cash: 0,
+    gender: 'male',
     isMarried: false,
     children: 0,
     whims: [],
@@ -478,6 +483,16 @@ export function calc404PropertyExpenses(property: PersonalProperty404Asset[]): n
   );
 }
 
+/** Дети по правилам 404: у мужчины они есть только пока он в браке. */
+export function get404Children(data: Game404Data): number {
+  return data.gender === 'male' && !data.isMarried ? 0 : data.children;
+}
+
+/** За скольких детей платит сам игрок: замужней женщине детей оплачивает муж. */
+export function get404PaidChildren(data: Game404Data): number {
+  return data.gender === 'female' && data.isMarried ? 0 : get404Children(data);
+}
+
 export function calc404Expenses(data: Game404Data): number {
   const exp = data.expenses;
   const propertyCounts = get404PropertyCounts(data.property);
@@ -488,7 +503,7 @@ export function calc404Expenses(data: Game404Data): number {
     (propertyCounts.car > 0 ? 0 : exp.transport) +
     exp.phone +
     exp.loanPayment +
-    data.children * 300 +
+    get404PaidChildren(data) * 300 +
     calc404PropertyExpenses(data.property)
   );
 }
@@ -534,7 +549,6 @@ export function createDefaultSession(): GameSession {
     dice: {
       color: '#1d293b',
       animation: 'classic',
-      showRatAnimation: true,
       soundEnabled: false,
       voiceEnabled: false,
     },

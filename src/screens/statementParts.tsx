@@ -29,6 +29,9 @@ export function ChildrenTile({
   onCount,
   onPerChild,
   max = 99,
+  paidCount = count,
+  locked,
+  note,
 }: {
   count: number;
   perChild: number;
@@ -36,38 +39,63 @@ export function ChildrenTile({
   /** без него сумма на ребёнка фиксирована правилами версии */
   onPerChild?: (value: number) => void;
   max?: number;
+  /** за скольких детей платит сам игрок, если это не все дети */
+  paidCount?: number;
+  /** количество нельзя менять, пока действует правило версии */
+  locked?: boolean;
+  note?: string;
 }) {
+  const aside = paidCount > 0
+    ? <b className="t-neg">{money(paidCount * perChild)}/мес</b>
+    : count > 0 ? 'не платите' : max < 99 ? `до ${max}` : undefined;
   return (
-    <LifeTile label="Дети" aside={count > 0 ? <b className="t-neg">{money(count * perChild)}/мес</b> : max < 99 ? `до ${max}` : undefined}>
-      <Stepper value={count} onChange={onCount} max={max} ariaLabel="Количество детей" />
+    <LifeTile label="Дети" aside={aside} className={locked ? 'is-locked' : ''}>
+      <Stepper value={count} onChange={onCount} max={locked ? count : max} min={locked ? count : 0} ariaLabel="Количество детей" />
       {onPerChild ? (
         <label className="life-sub">
           <span>На ребёнка</span>
           <MoneyInput value={perChild} onChange={onPerChild} ariaLabel="Расход на ребёнка" />
         </label>
       ) : (
-        <p className="life-note">{money(perChild)} в месяц на каждого</p>
+        <p className="life-note">{note ?? `${money(perChild)} в месяц на каждого`}</p>
       )}
     </LifeTile>
   );
 }
 
-export function MarriageTile({ married, onChange }: { married: boolean; onChange: (value: boolean) => void }) {
+/** Брак и пол игрока (Cashflow 404): от них зависит, есть ли дети и кто за них платит. */
+export function FamilyTile({
+  married,
+  onMarried,
+  gender,
+  onGender,
+}: {
+  married: boolean;
+  onMarried: (value: boolean) => void;
+  gender: 'male' | 'female';
+  onGender: (value: 'male' | 'female') => void;
+}) {
+  const state = gender === 'female'
+    ? married ? 'Замужем' : 'Не замужем'
+    : married ? 'Женат' : 'Холост';
   return (
-    <button
-      type="button"
-      className={`life-tile life-marriage ${married ? 'is-on' : ''}`}
-      role="switch"
-      aria-checked={married}
-      onClick={() => onChange(!married)}
-    >
-      <span className="life-top">
-        <span className="life-label">Брак</span>
-        <span className={`switch ${married ? 'is-on' : ''}`} aria-hidden="true" />
-      </span>
-      <span className="life-rings" aria-hidden="true"><i /><i /></span>
-      <strong className="life-state">{married ? 'В браке' : 'Не в браке'}</strong>
-    </button>
+    <div className={`life-tile life-marriage ${married ? 'is-on' : ''}`}>
+      <button type="button" className="life-marriage-btn" role="switch" aria-checked={married} onClick={() => onMarried(!married)}>
+        <span className="life-top">
+          <span className="life-label">Брак</span>
+          <span className={`switch ${married ? 'is-on' : ''}`} aria-hidden="true" />
+        </span>
+        <span className="life-rings" aria-hidden="true"><i /><i /></span>
+        <strong className="life-state">{state}</strong>
+      </button>
+      <div className="life-gender" role="radiogroup" aria-label="Пол игрока">
+        {([['male', 'Мужчина'], ['female', 'Женщина']] as const).map(([value, label]) => (
+          <button key={value} type="button" role="radio" aria-checked={gender === value} className={gender === value ? 'is-on' : ''} onClick={() => onGender(value)}>
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 

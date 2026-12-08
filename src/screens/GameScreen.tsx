@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
 import { useNav } from '../nav';
-import type { DiceAnimationStyle, GameVersion } from '../types';
+import type { DiceAnimationStyle, GameVersion, Gender404 } from '../types';
 import { Chips, Field, ScreenHeader, Section, Sheet, TextInput, Toggle } from '../ui';
 
 export const PLAYER_COLORS = [
@@ -98,9 +98,10 @@ function NewGameSheet({ onClose }: { onClose: () => void }) {
   const [version, setVersion] = useState<GameVersion>('101');
   const [profession, setProfession] = useState('');
   const [color, setColor] = useState('');
+  const [gender, setGender] = useState<Gender404>('male');
 
   const start = () => {
-    createNewSession({ gameVersion: version, profession: profession.trim(), playerColor: color });
+    createNewSession({ gameVersion: version, profession: profession.trim(), playerColor: color, gender });
     onClose();
     navigate('statement');
   };
@@ -119,6 +120,11 @@ function NewGameSheet({ onClose }: { onClose: () => void }) {
       <Field label="Версия игры" hint={version === '303' || version === '404' ? 'Эту версию нельзя будет сменить внутри партии.' : 'Между 101 и 202 можно переключаться в любой момент.'}>
         <VersionPicker value={version} onChange={setVersion} />
       </Field>
+      {version === '404' && (
+        <Field label="Пол игрока" hint="Мужчина: дети только в браке. Женщина: в браке за детей платит муж.">
+          <Chips options={[{ value: 'male', label: 'Мужчина' }, { value: 'female', label: 'Женщина' }]} value={gender} onChange={setGender} />
+        </Field>
+      )}
       <Field label="Профессия с карточки">
         <TextInput value={profession} onChange={setProfession} placeholder="Например, инженер" />
       </Field>
@@ -257,7 +263,6 @@ export function GameScreen() {
               <Chips options={DICE_ANIMATIONS} value={dice.animation} onChange={animation => setDice({ animation })} />
             </Field>
             <div className="toggles">
-              <Toggle checked={dice.showRatAnimation} onChange={showRatAnimation => setDice({ showRatAnimation })} label="Показывать ход фишки" hint="Полоска с бегущей крысой после броска" />
               <Toggle checked={dice.soundEnabled} onChange={soundEnabled => setDice({ soundEnabled })} label="Звук броска" />
               <Toggle checked={dice.voiceEnabled} onChange={voiceEnabled => setDice({ voiceEnabled })} label="Озвучка хода" hint="Голос называет цвет игрока и число клеток" />
             </div>
