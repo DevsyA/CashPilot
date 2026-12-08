@@ -245,6 +245,8 @@ export type Gender404 = 'male' | 'female';
 
 export interface Game404Data {
   cash: number;
+  /** игрок вышел на внешний круг (отмечается кнопкой, когда выполнены условия) */
+  onOuterCircle: boolean;
   gender: Gender404;
   isMarried: boolean;
   children: number;
@@ -419,6 +421,7 @@ export function calc303TotalDebt(debt: number): number {
 export function createDefault404Data(): Game404Data {
   return {
     cash: 0,
+    onOuterCircle: false,
     gender: 'male',
     isMarried: false,
     children: 0,
@@ -508,18 +511,26 @@ export function calc404Expenses(data: Game404Data): number {
   );
 }
 
+/** Нет ни долгов, ни непогашенного кредита: условие и выхода на внешний круг, и победы. */
+export function is404DebtFree(data: Game404Data): boolean {
+  return data.debt === 0 && data.expenses.loanAmount === 0;
+}
+
+/** Условия выхода на внешний круг, которые считает приложение ($3 000 000 наличными игрок проверяет сам). */
 export function can404ExitOuterCircle(data: Game404Data): boolean {
   const propertyCounts = get404PropertyCounts(data.property);
   return (
     propertyCounts.apartment >= 1 &&
     propertyCounts.car >= 1 &&
-    calc404PassiveIncome(data) >= 50000
+    calc404PassiveIncome(data) >= 50000 &&
+    is404DebtFree(data)
   );
 }
 
 export function can404Win(data: Game404Data): boolean {
   const propertyCounts = get404PropertyCounts(data.property);
   return (
+    is404DebtFree(data) &&
     data.whims.length >= 3 &&
     propertyCounts.apartment >= 1 &&
     propertyCounts.car >= 1 &&

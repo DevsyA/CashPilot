@@ -45,7 +45,24 @@ export function useGoalAction(summary: FinanceSummary): GoalAction | null {
           confirmText: 'Выйти',
         });
         if (!ok) return;
-        enterFastTrack(passiveIncome * 100);
+        // В 303 дорожка стартует с самого пассивного дохода: умножение на 100 — правило только 101/202.
+        enterFastTrack(passiveIncome);
+      },
+    };
+  }
+
+  if (goal.kind === 'outer404') {
+    return {
+      label: 'Выйти на внешний круг',
+      run: async () => {
+        const ok = await confirm({
+          title: 'Выйти на внешний круг?',
+          message: 'Проверьте вручную, что у игрока есть $3 000 000 наличными — приложение наличку не считает.',
+          confirmText: 'Выйти',
+        });
+        if (!ok) return;
+        triggerAnimation('vortex');
+        updateSession(prev => ({ ...prev, game404: { ...prev.game404, onOuterCircle: true } }));
       },
     };
   }

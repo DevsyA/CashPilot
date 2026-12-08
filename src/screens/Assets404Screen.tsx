@@ -7,7 +7,6 @@ import {
   STOCK_404_NAMES,
   calc404BusinessIncome,
   calc404PropertyExpenses,
-  can404ExitOuterCircle,
   get404PropertyCounts,
   type Business404Type,
   type PersonalProperty404Type,
@@ -94,7 +93,7 @@ export function Assets404Screen() {
   const { intent, consumeIntent } = useNav();
   const confirm = useConfirm();
   const data = session.game404;
-  const outerOpen = can404ExitOuterCircle(data);
+  const outerOpen = data.onOuterCircle;
   const [category, setCategory] = useState<Category>('stocks');
   const [editor, setEditor] = useState<Editor>(null);
 

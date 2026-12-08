@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, type ReactNode } from 'react';
 import type { DiceAnimationStyle, GameSession, PersonalProperty404Asset, Whim404Asset } from './types';
-import { createDefault303Data, createDefault404Data, createDefaultSession } from './types';
+import { calc404PassiveIncome, createDefault303Data, createDefault404Data, createDefaultSession } from './types';
 import { saveSession, loadSession, listSessions, deleteSession } from './db';
 import { generateId } from './utils';
 import { GameContext, type AnimationType, type NewSessionInit } from './GameContextCore';
@@ -38,6 +38,14 @@ function migrate404Whims(rawWhims: unknown): Whim404Asset[] {
         name: `Причуда ${index + 1}`,
         cost: 0,
     }));
+}
+
+/** Раньше внешний круг 404 открывался сам: квартира, машина и $50 000 пассивного дохода. */
+function wasOn404OuterCircle(raw: GameSession['game404'] | undefined): boolean {
+    if (!raw) return false;
+    const property = migrate404Property(raw.property);
+    const passive = calc404PassiveIncome({ ...createDefault404Data(), ...raw, property, stocks: raw.stocks ?? [], business: raw.business ?? [] });
+    return property.some(p => p.type === 'apartment') && property.some(p => p.type === 'car') && passive >= 50000;
 }
 
 /** Migrate old sessions that lack new fields */
@@ -111,6 +119,7 @@ function migrateSession(s: GameSession): GameSession {
             whims: migrate404Whims(s.game404?.whims),
             stocks: s.game404?.stocks ?? [],
             business: s.game404?.business ?? [],
+            onOuterCircle: s.game404?.onOuterCircle ?? wasOn404OuterCircle(s.game404),
         },
     };
 }

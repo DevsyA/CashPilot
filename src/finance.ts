@@ -12,6 +12,7 @@ import {
   calcTotalIncome,
   can404ExitOuterCircle,
   can404Win,
+  is404DebtFree,
   get404PropertyCounts,
   isOutOfRatRace,
   type GameSession,
@@ -63,8 +64,7 @@ export function getFinanceSummary(session: GameSession): FinanceSummary {
     const realEstateDebt = data.realEstate.reduce((sum, asset) => sum + asset.loanPrincipal, 0);
     const requirements: Requirement[] = [
       { label: 'Пассивный доход от $50 000', done: passiveIncome >= 50000 },
-      { label: 'Личные кредиты и долги погашены', done: personalDebt === 0 },
-      { label: 'Кредиты по недвижимости погашены', done: realEstateDebt === 0 },
+      { label: 'Все долги и кредиты погашены', done: personalDebt === 0 && realEstateDebt === 0 },
       { label: '$1 000 000 наличными', done: false, manual: true },
     ];
     return {
@@ -94,10 +94,12 @@ export function getFinanceSummary(session: GameSession): FinanceSummary {
     const totalIncome = salary + passiveIncome;
     const totalExpenses = calc404Expenses(data);
     const counts = get404PropertyCounts(data.property);
-    const outerOpen = can404ExitOuterCircle(data);
+    const outerOpen = data.onOuterCircle;
+    const debtFree = { label: 'Нет долгов и кредитов', done: is404DebtFree(data) };
     const requirements: Requirement[] = outerOpen
       ? [
         { label: 'Пассивный доход от $50 000', done: passiveIncome >= 50000 },
+        debtFree,
         { label: `Причуды: ${Math.min(data.whims.length, 3)} из 3`, done: data.whims.length >= 3 },
         { label: 'Квартира и машина', done: counts.apartment >= 1 && counts.car >= 1 },
         { label: 'Коттедж', done: counts.cottage >= 1 },
@@ -109,6 +111,8 @@ export function getFinanceSummary(session: GameSession): FinanceSummary {
         { label: 'Пассивный доход от $50 000', done: passiveIncome >= 50000 },
         { label: 'Своя квартира', done: counts.apartment >= 1 },
         { label: 'Своя машина', done: counts.car >= 1 },
+        debtFree,
+        { label: '$3 000 000 наличными', done: false, manual: true },
       ];
     return {
       cashflow: totalIncome - totalExpenses,
@@ -122,10 +126,8 @@ export function getFinanceSummary(session: GameSession): FinanceSummary {
         title: outerOpen ? 'Победа в Cashflow 404' : 'Выход на внешний круг',
         current: passiveIncome,
         target: 50000,
-        progress: outerOpen
-          ? pct(requirements.filter(item => item.done).length, requirements.filter(item => !item.manual).length)
-          : pct(passiveIncome, 50000),
-        met: outerOpen ? can404Win(data) : outerOpen,
+        progress: pct(requirements.filter(item => item.done).length, requirements.filter(item => !item.manual).length),
+        met: outerOpen ? can404Win(data) : can404ExitOuterCircle(data),
         requirements,
       },
     };
