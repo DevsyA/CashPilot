@@ -1,0 +1,16 @@
+{
+  "name": "cashpilot-mobile",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Android-обёртка CashPilot (Capacitor): веб-сборка из ../dist кладётся внутрь APK и работает без сети",
+  "scripts": {
+    "sync": "cap sync android"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.1.1"
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "appId": "com.cashpilot.app",
+  "appName": "CashPilot",
+  "webDir": "../dist",
+  "backgroundColor": "#0e1714",
+  "android": {
+    "backgroundColor": "#0e1714"
+  },
+  "plugins": {
+    "SystemBars": {
+      "style": "DARK",
+      "initialViewportFitValueHint": "cover"
+    }
+  }
+}

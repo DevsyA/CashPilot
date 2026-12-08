@@ -1,0 +1,5 @@
+node_modules/
+# Ключ подписи APK и пароль к нему: держать копию в надёжном месте, в git не класть.
+*.jks
+android/keystore.properties
+*.apk
