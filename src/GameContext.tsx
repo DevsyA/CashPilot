@@ -1,9 +1,12 @@
-import { useState, useEffect, useCallback, type ReactNode } from 'react';
+import { useState, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import type { DiceAnimationStyle, GameSession, PersonalProperty404Asset, Whim404Asset } from './types';
-import { calc404PassiveIncome, createDefault303Data, createDefault404Data, createDefaultSession } from './types';
+import { calc404PassiveIncome, createDefault303Data, createDefault404Data, createDefaultSession, createDefaultStats } from './types';
 import { saveSession, loadSession, listSessions, deleteSession } from './db';
 import { generateId } from './utils';
-import { GameContext, type AnimationType, type NewSessionInit } from './GameContextCore';
+import { getFinanceSummary } from './finance';
+import { mergeDuplicateStocks } from './stocks';
+import { vibrate } from './prefs';
+import { GameContext, type AnimationType, type NewSessionInit, type UndoState } from './GameContextCore';
 
 const VALID_DICE_ANIMATIONS = ['classic', 'flip', 'shake', 'tumble', 'pulse', 'chaos'] as const;
 
@@ -86,6 +89,14 @@ function migrateSession(s: GameSession): GameSession {
         showCalculatorTab: s.showCalculatorTab ?? true,
         usePlayerColorAccent: s.usePlayerColorAccent ?? true,
         turnNumber: s.turnNumber ?? 1,
+        assets: {
+            stocks: mergeDuplicateStocks(s.assets?.stocks ?? []),
+            realEstate: s.assets?.realEstate ?? [],
+            business: s.assets?.business ?? [],
+        },
+        history: s.history ?? [],
+        stats: { ...createDefaultStats(), ...s.stats },
+        wonAt: s.wonAt ?? null,
         fastTrack: s.fastTrack ?? null,
         game303: {
             ...createDefault303Data(),
@@ -124,11 +135,35 @@ function migrateSession(s: GameSession): GameSession {
     };
 }
 
+/** После сделки — точка на графике пассивного дохода и +1 к счётчику сделок. */
+function recordDeal(prev: GameSession, next: GameSession): GameSession {
+    const before = getFinanceSummary(prev);
+    const after = getFinanceSummary(next);
+    const history = next.history.length > 0
+        ? next.history
+        : [{ at: prev.createdAt, passive: before.passiveIncome, cashflow: before.cashflow }];
+    const last = history[history.length - 1];
+    const changed = last.passive !== after.passiveIncome || last.cashflow !== after.cashflow;
+    return {
+        ...next,
+        history: changed ? [...history, { at: Date.now(), passive: after.passiveIncome, cashflow: after.cashflow }].slice(-300) : history,
+        stats: { ...next.stats, deals: next.stats.deals + 1 },
+    };
+}
+
 export function GameProvider({ children }: { children: ReactNode }) {
     const [session, setSession] = useState<GameSession>(createDefaultSession);
     const [sessions, setSessions] = useState<GameSession[]>([]);
     const [initialized, setInitialized] = useState(false);
     const [animation, setAnimation] = useState<AnimationType>(null);
+    const [undo, setUndo] = useState<UndoState | null>(null);
+    const sessionRef = useRef(session);
+    const undoSeq = useRef(0);
+    const restoreRef = useRef<(() => void) | null>(null);
+
+    useEffect(() => {
+        sessionRef.current = session;
+    }, [session]);
 
     useEffect(() => {
         (async () => {
@@ -155,18 +190,49 @@ export function GameProvider({ children }: { children: ReactNode }) {
         return () => clearTimeout(timer);
     }, [session, initialized]);
 
-    const updateSession = useCallback((updater: (prev: GameSession) => GameSession) => {
+    const offerUndo = useCallback((label: string, restore: () => void) => {
+        undoSeq.current += 1;
+        restoreRef.current = restore;
+        setUndo({ id: undoSeq.current, label });
+    }, []);
+
+    const dismissUndo = useCallback(() => {
+        restoreRef.current = null;
+        setUndo(null);
+    }, []);
+
+    const updateSession = useCallback((updater: (prev: GameSession) => GameSession, undoLabel?: string) => {
+        if (undoLabel) {
+            // Снимок до действия: если действие делает несколько обновлений подряд, откатываются все.
+            const snapshot = sessionRef.current;
+            offerUndo(undoLabel, () => setSession(current => current.id === snapshot.id
+                ? { ...snapshot, stats: { ...snapshot.stats, undos: current.stats.undos + 1 }, updatedAt: Date.now() }
+                : current));
+            vibrate(15);
+        }
         setSession(prev => {
-            const next = updater(prev);
+            const updated = updater(prev);
+            const next = undoLabel ? recordDeal(prev, updated) : updated;
             next.updatedAt = Date.now();
             return next;
         });
-    }, []);
+    }, [offerUndo]);
+
+    const undoLast = useCallback(() => {
+        const restore = restoreRef.current;
+        if (!restore) return;
+        restore();
+        dismissUndo();
+        vibrate([10, 40, 10]);
+    }, [dismissUndo]);
 
     const switchSession = useCallback(async (id: string) => {
         const s = await loadSession(id);
-        if (s) setSession(migrateSession(s));
-    }, []);
+        if (s) {
+            dismissUndo();
+            setSession(migrateSession(s));
+        }
+    }, [dismissUndo]);
 
     const createNewSession = useCallback((init?: NewSessionInit) => {
         const base = createDefaultSession();
@@ -177,16 +243,19 @@ export function GameProvider({ children }: { children: ReactNode }) {
                 gameVersionLocked: init.gameVersion === '303' || init.gameVersion === '404',
                 profile: { ...base.profile, profession: init.profession, playerColor: init.playerColor },
                 game404: { ...base.game404, gender: init.gender ?? base.game404.gender },
+                ...init.apply?.(base),
             }
             : base;
+        dismissUndo();
         setSession(ns);
         saveSession(ns).then(async () => {
             const all = await listSessions();
             setSessions(all);
         });
-    }, []);
+    }, [dismissUndo]);
 
     const removeSession = useCallback(async (id: string) => {
+        const removed = await loadSession(id);
         await deleteSession(id);
         const all = await listSessions();
         setSessions(all);
@@ -200,7 +269,12 @@ export function GameProvider({ children }: { children: ReactNode }) {
                 setSessions([def]);
             }
         }
-    }, [session.id]);
+        if (removed) {
+            offerUndo('Партия удалена', () => {
+                void saveSession(removed).then(async () => setSessions(await listSessions()));
+            });
+        }
+    }, [session.id, offerUndo]);
 
     const loadAllSessions = useCallback(async () => {
         const all = await listSessions();
@@ -210,6 +284,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
     const triggerAnimation = useCallback((type: AnimationType) => {
         setAnimation(type);
         if (type) {
+            vibrate(type === 'confetti' ? [60, 60, 60, 60, 160] : [40, 50, 80]);
             setTimeout(() => setAnimation(null), type === 'confetti' ? 10000 : 3000);
         }
     }, []);
@@ -227,6 +302,7 @@ export function GameProvider({ children }: { children: ReactNode }) {
             session, sessions, updateSession, switchSession,
             createNewSession, removeSession, loadAllSessions,
             animation, triggerAnimation,
+            undo, undoLast, dismissUndo,
         }}>
             {children}
         </GameContext.Provider>

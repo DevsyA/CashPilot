@@ -1,3 +1,4 @@
+import type React from 'react';
 import { useMemo, useState } from 'react';
 import { ScreenHeader } from '../ui';
 
@@ -69,7 +70,8 @@ function toInputValue(value: number): string {
   return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(8)));
 }
 
-export function CalculatorScreen() {
+/** Калькулятор: на телефоне — вкладка, на ПК — всплывающая панель. */
+export function Calculator({ inputRef }: { inputRef?: React.Ref<HTMLInputElement> }) {
   const [expression, setExpression] = useState('');
   const [memory, setMemory] = useState(0);
   const [history, setHistory] = useState<{ expression: string; result: string }[]>([]);
@@ -119,11 +121,23 @@ export function CalculatorScreen() {
   ];
 
   return (
-    <div className="screen calculator-screen">
-      <ScreenHeader title="Калькулятор" subtitle="Для сделок, процентов и сдачи" />
+    <>
       <div className="calculator-panel">
         <div className="calculator-display">
-          <input value={displayValue} onChange={event => setExpression(event.target.value)} onFocus={event => event.currentTarget.select()} inputMode="decimal" aria-label="Выражение" />
+          <input
+            ref={inputRef}
+            value={displayValue}
+            onChange={event => setExpression(event.target.value)}
+            onFocus={event => event.currentTarget.select()}
+            onKeyDown={event => {
+              if (event.key === 'Enter' || event.key === '=') {
+                event.preventDefault();
+                applyResult();
+              }
+            }}
+            inputMode="decimal"
+            aria-label="Выражение"
+          />
           <div className="calculator-result">{resultLabel}</div>
         </div>
         <div className="calculator-memory">
@@ -172,6 +186,15 @@ export function CalculatorScreen() {
           </div>
         )}
       </div>
+    </>
+  );
+}
+
+export function CalculatorScreen() {
+  return (
+    <div className="screen calculator-screen">
+      <ScreenHeader title="Калькулятор" subtitle="Для сделок, процентов и сдачи" />
+      <Calculator />
     </div>
   );
 }

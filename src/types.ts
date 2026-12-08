@@ -127,6 +127,8 @@ export interface FastTrackData {
   cashFlowDayIncome: number;  // пассивный доход на момент выхода
   targetIncome: number;       // цель: пассивный доход на момент выхода + $50 000
   assets: FastTrackAsset[];
+  /** 202: для победы кроме дохода нужна своя мечта или две чужие */
+  dream?: 'own' | 'others' | null;
 }
 
 // --- Cashflow 303 ---
@@ -258,6 +260,24 @@ export interface Game404Data {
   property: PersonalProperty404Asset[];
 }
 
+// --- История и статистика партии (для «Итогов») ---
+export interface HistoryPoint {
+  at: number;
+  passive: number;
+  cashflow: number;
+}
+
+export interface GameStats {
+  diceRolls: number;
+  sixes: number;
+  deals: number;
+  undos: number;
+}
+
+export function createDefaultStats(): GameStats {
+  return { diceRolls: 0, sixes: 0, deals: 0, undos: 0 };
+}
+
 // --- Полная игровая сессия ---
 export interface GameSession {
   id: string;
@@ -290,6 +310,11 @@ export interface GameSession {
   fastTrack: FastTrackData | null;
   game303: Game303Data;
   game404: Game404Data;
+  /** точки пассивного дохода после каждой сделки */
+  history: HistoryPoint[];
+  stats: GameStats;
+  /** когда объявлена победа (для итогов) */
+  wonAt?: number | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -516,13 +541,18 @@ export function is404DebtFree(data: Game404Data): boolean {
   return data.debt === 0 && data.expenses.loanAmount === 0;
 }
 
+/** Cashflow для выхода на внешний круг: прибыль от бизнесов минус расходы, без зарплаты (игрок должен уволиться). */
+export function calc404OuterCashflow(data: Game404Data): number {
+  return calc404PassiveIncome(data) - calc404Expenses(data);
+}
+
 /** Условия выхода на внешний круг, которые считает приложение ($3 000 000 наличными игрок проверяет сам). */
 export function can404ExitOuterCircle(data: Game404Data): boolean {
   const propertyCounts = get404PropertyCounts(data.property);
   return (
     propertyCounts.apartment >= 1 &&
     propertyCounts.car >= 1 &&
-    calc404PassiveIncome(data) >= 50000 &&
+    calc404OuterCashflow(data) >= 50000 &&
     is404DebtFree(data)
   );
 }
@@ -607,6 +637,9 @@ export function createDefaultSession(): GameSession {
     fastTrack: null,
     game303: createDefault303Data(),
     game404: createDefault404Data(),
+    history: [],
+    stats: createDefaultStats(),
+    wonAt: null,
     createdAt: now,
     updatedAt: now,
   };

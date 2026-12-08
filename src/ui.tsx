@@ -1,5 +1,7 @@
-import { useEffect, useId, type CSSProperties, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useEscapeLayer } from './layers';
+import { useConfirm } from './useConfirm';
 
 /* ---------- formatting ---------- */
 
@@ -64,23 +66,41 @@ export function Sheet({
   wide?: boolean;
 }) {
   const titleId = useId();
+  const confirm = useConfirm();
+  // Форма «грязная», как только в ней что-то ввели: тогда случайный тап мимо или Esc не теряют введённое.
+  const dirty = useRef(false);
+  const pressedOnBackdrop = useRef(false);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const requestClose = async () => {
+    if (!dirty.current) return onClose();
+    const ok = await confirm({
+      title: 'Закрыть без сохранения?',
+      message: 'Введённые данные пропадут.',
+      confirmText: 'Закрыть',
+      cancelText: 'Вернуться',
+      tone: 'danger',
+    });
+    if (ok) onClose();
+  };
+
+  useEscapeLayer(requestClose);
 
   return createPortal(
-    <div className="sheet-backdrop" onClick={onClose} role="presentation">
+    <div
+      className="sheet-backdrop"
+      role="presentation"
+      onPointerDown={event => { pressedOnBackdrop.current = event.target === event.currentTarget; }}
+      onClick={event => {
+        // Закрываем, только если и нажали, и отпустили на фоне: выделение текста, ушедшее за край окна, не считается.
+        if (event.target === event.currentTarget && pressedOnBackdrop.current) void requestClose();
+      }}
+    >
       <div
         className={`sheet ${wide ? 'sheet-wide' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onClick={event => event.stopPropagation()}
+        onInput={() => { dirty.current = true; }}
       >
         <div className="sheet-grip" aria-hidden="true" />
         <div className="sheet-head">
@@ -124,6 +144,112 @@ export function FieldRow({ children }: { children: ReactNode }) {
   return <div className="field-row">{children}</div>;
 }
 
+const NBSP = '\u00a0';
+
+/** Оставляет цифры, одну запятую (если можно дроби) и минус в начале (если можно минус). */
+function sanitizeNumber(raw: string, allowNegative: boolean, allowDecimal: boolean): string {
+  const trimmed = raw.trim();
+  const negative = allowNegative && /^[-−]/.test(trimmed);
+  let body = trimmed.replace(/,/g, '.').replace(/[^\d.]/g, '');
+  if (!allowDecimal) {
+    body = body.replace(/\./g, '');
+  } else {
+    const dot = body.indexOf('.');
+    if (dot >= 0) body = body.slice(0, dot + 1) + body.slice(dot + 1).replace(/\./g, '').slice(0, 2);
+  }
+  body = body.replace(/^0+(?=\d)/, '');
+  return (negative ? '-' : '') + body;
+}
+
+/** 3000000 → «3 000 000», дробная часть через запятую. */
+function formatClean(clean: string): string {
+  const negative = clean.startsWith('-');
+  const body = negative ? clean.slice(1) : clean;
+  const [int, frac] = body.split('.');
+  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, NBSP);
+  return (negative ? '-' : '') + grouped + (frac !== undefined ? `,${frac}` : '');
+}
+
+const parseClean = (clean: string) => {
+  const value = Number(clean);
+  return Number.isFinite(value) ? value : 0;
+};
+
+const isSignificant = (char: string) => /[\d,.\-−]/.test(char);
+
+/** Позиция курсора после n-го значимого символа (цифры, запятой, минуса): пробелы-разделители не считаются. */
+function caretAfter(text: string, significant: number): number {
+  if (significant <= 0) return 0;
+  let seen = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    if (isSignificant(text[index])) seen += 1;
+    if (seen === significant) return index + 1;
+  }
+  return text.length;
+}
+
+/**
+ * Числовое поле с разделителями разрядов. Это text, а не number: колесо мыши на ПК не меняет сумму,
+ * а «3 000 000» читается с одного взгляда.
+ */
+function NumberField({
+  value,
+  onChange,
+  allowNegative = false,
+  allowDecimal = false,
+  disabled,
+  placeholder = '0',
+  ariaLabel,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  allowNegative?: boolean;
+  allowDecimal?: boolean;
+  disabled?: boolean;
+  placeholder?: string;
+  ariaLabel?: string;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const pendingCaret = useRef<number | null>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const external = value === 0 ? '' : formatClean(sanitizeNumber(String(Math.round(value * 100) / 100), true, true));
+  // Пока поле в фокусе, показываем то, что набрано (например «2,» на полпути к «2,5»), если оно совпадает с числом.
+  const shown = draft !== null && parseClean(sanitizeNumber(draft, allowNegative, allowDecimal)) === value ? draft : external;
+
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (pendingCaret.current === null || !el || document.activeElement !== el) return;
+    el.setSelectionRange(pendingCaret.current, pendingCaret.current);
+    pendingCaret.current = null;
+  });
+
+  return (
+    <input
+      ref={input}
+      type="text"
+      inputMode={allowDecimal ? 'decimal' : 'numeric'}
+      autoComplete="off"
+      value={shown}
+      placeholder={placeholder}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      onFocus={event => event.target.select()}
+      onBlur={() => setDraft(null)}
+      onChange={event => {
+        const raw = event.target.value;
+        const caret = event.target.selectionStart ?? raw.length;
+        const significant = Array.from(raw.slice(0, caret)).filter(isSignificant).length;
+        const clean = sanitizeNumber(raw, allowNegative, allowDecimal);
+        const text = formatClean(clean);
+        pendingCaret.current = caretAfter(text, significant);
+        setDraft(text);
+        const next = parseClean(clean);
+        onChange(allowNegative ? next : Math.max(0, next));
+      }}
+    />
+  );
+}
+
 export function MoneyInput({
   value,
   onChange,
@@ -144,19 +270,7 @@ export function MoneyInput({
   return (
     <span className={`money-input ${disabled ? 'is-disabled' : ''}`}>
       {prefix && <span className="money-prefix" aria-hidden="true">{prefix}</span>}
-      <input
-        type="number"
-        inputMode="numeric"
-        value={value === 0 ? '' : value}
-        placeholder={placeholder}
-        disabled={disabled}
-        aria-label={ariaLabel}
-        onFocus={event => event.target.select()}
-        onChange={event => {
-          const next = Number(event.target.value) || 0;
-          onChange(allowNegative ? next : Math.max(0, next));
-        }}
-      />
+      <NumberField value={value} onChange={onChange} allowNegative={allowNegative} allowDecimal disabled={disabled} placeholder={placeholder} ariaLabel={ariaLabel} />
       {allowNegative && !disabled && (
         <button
           type="button"
@@ -178,14 +292,7 @@ export function MoneyInput({
 export function CountInput({ value, onChange, placeholder = '0', ariaLabel }: { value: number; onChange: (value: number) => void; placeholder?: string; ariaLabel?: string }) {
   return (
     <span className="money-input">
-      <input
-        type="number"
-        inputMode="numeric"
-        value={value === 0 ? '' : value}
-        placeholder={placeholder}
-        aria-label={ariaLabel}
-        onChange={event => onChange(Math.max(0, Number(event.target.value) || 0))}
-      />
+      <NumberField value={value} onChange={onChange} placeholder={placeholder} ariaLabel={ariaLabel} />
     </span>
   );
 }

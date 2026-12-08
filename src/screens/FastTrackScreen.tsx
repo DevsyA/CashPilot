@@ -1,21 +1,24 @@
+import { DealEstimate } from '../DealEstimate';
+import { ResultsSheet } from './ResultsSheet';
 import { useState } from 'react';
 import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
 import { generateId } from '../utils';
-import { AddButton, Empty, Field, FieldRow, KeyValues, ListItem, MoneyInput, ScreenHeader, Section, Sheet, TextInput, money } from '../ui';
+import { AddButton, Chips, Empty, Field, FieldRow, KeyValues, ListItem, MoneyInput, ScreenHeader, Section, Sheet, TextInput, money } from '../ui';
 
 type Editor = { kind: 'form'; id: string | null } | { kind: 'view'; id: string } | null;
 
 const RULES: Record<string, string> = {
   '202': 'Купите свою мечту или две чужие и наберите ещё $50 000 пассивного дохода.',
-  '303': 'Стартовый доход равен пассивному. Победа: +$50 000 или своя мечта.',
-  default: 'Наберите ещё $50 000 пассивного дохода или купите свою мечту (либо две чужие).',
+  '303': 'Стартовый доход равен пассивному. Наберите ещё $50 000 пассивного дохода.',
+  default: 'Наберите ещё $50 000 пассивного дохода.',
 };
 
 export function FastTrackScreen() {
   const { session, updateSession, triggerAnimation } = useGame();
   const confirm = useConfirm();
   const [editor, setEditor] = useState<Editor>(null);
+  const [showResults, setShowResults] = useState(false);
   const [form, setForm] = useState({ description: '', cost: 0, cashFlow: 0 });
   const ft = session.fastTrack;
   if (!ft) return null;
@@ -23,7 +26,10 @@ export function FastTrackScreen() {
   const ftCashFlow = ft.assets.reduce((sum, a) => sum + a.cashFlow, 0);
   const current = ft.cashFlowDayIncome + ftCashFlow;
   const progress = Math.min(100, ft.targetIncome > 0 ? current / ft.targetIncome * 100 : 0);
-  const won = current >= ft.targetIncome;
+  const needsDream = session.gameVersion === '202';
+  const dream = ft.dream ?? null;
+  const incomeMet = current >= ft.targetIncome;
+  const won = incomeMet && (!needsDream || dream !== null);
   const close = () => setEditor(null);
 
   const openForm = (id: string | null) => {
@@ -34,15 +40,27 @@ export function FastTrackScreen() {
 
   const save = (id: string | null) => {
     const assets = id ? ft.assets.map(a => a.id === id ? { ...form, id } : a) : [...ft.assets, { ...form, id: generateId() }];
-    updateSession(prev => prev.fastTrack ? { ...prev, fastTrack: { ...prev.fastTrack, assets } } : prev);
+    updateSession(prev => prev.fastTrack ? { ...prev, fastTrack: { ...prev.fastTrack, assets } } : prev, id ? 'Изменения сохранены' : `Куплено: ${form.description || 'бизнес'}`);
     const next = ft.cashFlowDayIncome + assets.reduce((sum, a) => sum + a.cashFlow, 0);
-    if (!won && next >= ft.targetIncome) triggerAnimation('confetti');
+    if (!won && next >= ft.targetIncome && (!needsDream || dream !== null)) celebrate();
     close();
+  };
+
+  // Победа: конфетти, отметка в партии и итоги со статистикой.
+  const celebrate = () => {
+    triggerAnimation('confetti');
+    updateSession(prev => ({ ...prev, wonAt: prev.wonAt ?? Date.now() }));
+    window.setTimeout(() => setShowResults(true), 1200);
+  };
+
+  const setDream = (value: 'own' | 'others' | null) => {
+    if (!won && value !== null && incomeMet) celebrate();
+    updateSession(prev => prev.fastTrack ? { ...prev, fastTrack: { ...prev.fastTrack, dream: value } } : prev, value ? 'Мечта куплена' : 'Мечта снята');
   };
 
   const remove = async (id: string) => {
     if (!await confirm({ title: 'Удалить бизнес?', message: 'Его поток пропадёт из прогресса.', confirmText: 'Удалить', tone: 'danger' })) return;
-    updateSession(prev => prev.fastTrack ? { ...prev, fastTrack: { ...prev.fastTrack, assets: prev.fastTrack.assets.filter(a => a.id !== id) } } : prev);
+    updateSession(prev => prev.fastTrack ? { ...prev, fastTrack: { ...prev.fastTrack, assets: prev.fastTrack.assets.filter(a => a.id !== id) } } : prev, 'Бизнес удалён');
     close();
   };
 
@@ -54,7 +72,7 @@ export function FastTrackScreen() {
       tone: 'danger',
     })) return;
     triggerAnimation('shimmer');
-    updateSession(prev => ({ ...prev, fastTrack: null }));
+    updateSession(prev => ({ ...prev, fastTrack: null }), 'Вернулись в крысиные бега');
   };
 
   return (
@@ -71,8 +89,20 @@ export function FastTrackScreen() {
           <span>Старт {money(ft.cashFlowDayIncome)}</span>
           <span>Цель {money(ft.targetIncome)}</span>
         </div>
-        {!won && <p className="ft-left">Осталось {money(ft.targetIncome - current)}</p>}
+        {!incomeMet && <p className="ft-left">Осталось {money(ft.targetIncome - current)}</p>}
+        {incomeMet && !won && <p className="ft-left">Доход набран — осталось купить мечту</p>}
+        {won && <button type="button" className="btn btn-sm btn-accent ft-results" onClick={() => setShowResults(true)}>Итоги партии</button>}
       </section>
+
+      {needsDream && (
+        <Section title="Мечта" aside={<span className="section-note">{dream ? 'куплена' : 'нужна для победы'}</span>}>
+          <Chips
+            options={[{ value: 'none', label: 'Не куплена' }, { value: 'own', label: 'Своя мечта' }, { value: 'others', label: 'Две чужие' }]}
+            value={dream ?? 'none'}
+            onChange={value => setDream(value === 'none' ? null : value)}
+          />
+        </Section>
+      )}
 
       <Section title="Бизнесы дорожки" aside={<span className="section-note">+{money(ftCashFlow)}/мес</span>}>
         <AddButton onClick={() => openForm(null)}>Купить бизнес</AddButton>
@@ -87,6 +117,8 @@ export function FastTrackScreen() {
       </Section>
 
       <button type="button" className="link-btn link-danger" onClick={backToRatRace}>Вернуться в крысиные бега</button>
+
+      {showResults && <ResultsSheet onClose={() => setShowResults(false)} />}
 
       {editor?.kind === 'view' && (() => {
         const a = ft.assets.find(x => x.id === editor.id); if (!a) return null;
@@ -114,6 +146,7 @@ export function FastTrackScreen() {
             <Field label="Стоимость"><MoneyInput value={form.cost} onChange={cost => setForm({ ...form, cost })} /></Field>
             <Field label="Поток в месяц"><MoneyInput value={form.cashFlow} onChange={cashFlow => setForm({ ...form, cashFlow })} /></Field>
           </FieldRow>
+          {!editor.id && <DealEstimate invested={form.cost} monthly={form.cashFlow} fastTrackTarget={ft.targetIncome - ft.cashFlowDayIncome} />}
         </Sheet>
       )}
     </div>

@@ -4,6 +4,7 @@ import {
   calc303RealEstateIncome,
   calc303TotalDebt,
   calc404Expenses,
+  calc404OuterCashflow,
   calc404PassiveIncome,
   calcMonthlyCashFlow,
   calcPassiveIncome,
@@ -95,6 +96,7 @@ export function getFinanceSummary(session: GameSession): FinanceSummary {
     const totalExpenses = calc404Expenses(data);
     const counts = get404PropertyCounts(data.property);
     const outerOpen = data.onOuterCircle;
+    const outerCashflow = calc404OuterCashflow(data);
     const debtFree = { label: 'Нет долгов и кредитов', done: is404DebtFree(data) };
     const requirements: Requirement[] = outerOpen
       ? [
@@ -108,7 +110,7 @@ export function getFinanceSummary(session: GameSession): FinanceSummary {
         { label: '$5 000 000 наличными', done: false, manual: true },
       ]
       : [
-        { label: 'Пассивный доход от $50 000', done: passiveIncome >= 50000 },
+        { label: 'Cashflow без зарплаты от $50 000', done: outerCashflow >= 50000 },
         { label: 'Своя квартира', done: counts.apartment >= 1 },
         { label: 'Своя машина', done: counts.car >= 1 },
         debtFree,
@@ -124,7 +126,7 @@ export function getFinanceSummary(session: GameSession): FinanceSummary {
       goal: {
         kind: outerOpen ? 'win404' : 'outer404',
         title: outerOpen ? 'Победа в Cashflow 404' : 'Выход на внешний круг',
-        current: passiveIncome,
+        current: outerOpen ? passiveIncome : outerCashflow,
         target: 50000,
         progress: pct(requirements.filter(item => item.done).length, requirements.filter(item => !item.manual).length),
         met: outerOpen ? can404Win(data) : can404ExitOuterCircle(data),

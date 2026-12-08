@@ -1,3 +1,4 @@
+import { DealEstimate } from '../DealEstimate';
 import { useEffect, useState } from 'react';
 import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
@@ -8,6 +9,7 @@ import {
   calc404BusinessIncome,
   calc404PropertyExpenses,
   get404PropertyCounts,
+  type Business404Asset,
   type Business404Type,
   type PersonalProperty404Type,
   type Stock404Asset,
@@ -52,6 +54,21 @@ const ADD_LABEL: Record<Category, string> = {
   property: 'Купить имущество',
   whims: 'Добавить причуду',
 };
+
+/** Совмещать можно только бизнесы одной группы: мелкие, средние или крупные вместе с коррупционными. */
+type BusinessGroup = 'small' | 'medium' | 'large';
+const businessGroup = (type: Business404Type): BusinessGroup => type === 'corruptLarge' ? 'large' : type;
+const GROUP_RULE: Record<BusinessGroup, string> = {
+  small: 'Мелкий бизнес нельзя совмещать со средним и крупным.',
+  medium: 'Средний бизнес нельзя совмещать с мелким и крупным.',
+  large: 'Крупный и коррупционный бизнес нельзя совмещать с мелким и средним.',
+};
+const refundNote = (list: Business404Asset[]) => {
+  const refund = list.reduce((sum, x) => sum + (x.cost ?? 0), 0);
+  return refund > 0 ? ` Банк вернёт вложенные ${money(refund)}.` : '';
+};
+const saleSummary = (list: Business404Asset[]) =>
+  `Доход ${money(calc404BusinessIncome(list))} в месяц пропадёт.${refundNote(list)}`;
 
 const businessLabel = (type: Business404Type) => BUSINESS_TYPES.find(t => t.value === type)?.label ?? type;
 const propertyMeta = (type: PersonalProperty404Type) => PROPERTY_TYPES.find(t => t.value === type) ?? PROPERTY_TYPES[0];
@@ -132,8 +149,8 @@ export function Assets404Screen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intent]);
 
-  const patch = (fn: (g: typeof data) => Partial<typeof data>) =>
-    updateSession(prev => ({ ...prev, game404: { ...prev.game404, ...fn(prev.game404) } }));
+  const patch = (fn: (g: typeof data) => Partial<typeof data>, label: string) =>
+    updateSession(prev => ({ ...prev, game404: { ...prev.game404, ...fn(prev.game404) } }), label);
   const upsert = <T extends { id: string }>(list: T[], item: T, id: string | null) =>
     id ? list.map(x => x.id === id ? item : x) : [...list, item];
 
@@ -147,12 +164,24 @@ export function Assets404Screen() {
 
     if (cat === 'stocks') {
       if (stockForm.quantity <= 0) return;
-      patch(g => ({ stocks: upsert(g.stocks, { ...stockForm, id: newId }, id) }));
+      patch(g => ({ stocks: upsert(g.stocks, { ...stockForm, id: newId }, id) }), id ? 'Изменения сохранены' : `Куплено: ${stockForm.name}`);
     }
 
     if (cat === 'business') {
       const name = bizForm.name.trim() || `${businessLabel(bizForm.type)} бизнес`;
-      patch(g => ({ business: upsert(g.business, { ...bizForm, name, id: newId }, id) }));
+      const group = businessGroup(bizForm.type);
+      const conflicts = data.business.filter(x => x.id !== id && businessGroup(x.type) !== group);
+      if (conflicts.length > 0) {
+        const ok = await confirm({
+          title: `Открыть ${businessLabel(bizForm.type).toLowerCase()} бизнес?`,
+          message: `${GROUP_RULE[group]} Будут проданы: ${conflicts.map(x => x.name).join(', ')}. ${saleSummary(conflicts)}`,
+          confirmText: 'Продать и открыть',
+          tone: 'danger',
+        });
+        if (!ok) return;
+      }
+      const conflictIds = new Set(conflicts.map(x => x.id));
+      patch(g => ({ business: upsert(g.business.filter(x => !conflictIds.has(x.id)), { ...bizForm, name, id: newId }, id) }), id ? 'Изменения сохранены' : `Открыт: ${name}`);
     }
 
     if (cat === 'property') {
@@ -164,7 +193,7 @@ export function Assets404Screen() {
         return;
       }
       const asset = { id: newId, type: propForm.type, name: propForm.name.trim() || meta.label, cost: propForm.cost };
-      patch(g => ({ property: upsert(g.property, asset, id) }));
+      patch(g => ({ property: upsert(g.property, asset, id) }), id ? 'Изменения сохранены' : `Куплено: ${asset.name}`);
     }
 
     if (cat === 'whims') {
@@ -177,14 +206,14 @@ export function Assets404Screen() {
         return;
       }
       const asset = { id: newId, name: whimForm.name.trim() || 'Причуда', cost: whimForm.cost };
-      patch(g => ({ whims: upsert(g.whims, asset, id) }));
+      patch(g => ({ whims: upsert(g.whims, asset, id) }), id ? 'Изменения сохранены' : `Причуда: ${asset.name}`);
     }
     close();
   };
 
   const remove = async (cat: Category, id: string) => {
     if (!await confirm({ title: 'Удалить запись?', message: 'Запись исчезнет без продажи — для ошибочно добавленных.', confirmText: 'Удалить', tone: 'danger' })) return;
-    patch(g => ({ [cat]: (g[cat] as { id: string }[]).filter(x => x.id !== id) }) as Partial<typeof data>);
+    patch(g => ({ [cat]: (g[cat] as { id: string }[]).filter(x => x.id !== id) }) as Partial<typeof data>, 'Запись удалена');
     close();
   };
 
@@ -194,14 +223,14 @@ export function Assets404Screen() {
     if (!group) return;
     const qty = Math.min(deal.quantity, group.quantity);
     if (qty <= 0) return;
-    patch(g => ({ stocks: takeFromLots(g.stocks, name, qty) }));
+    patch(g => ({ stocks: takeFromLots(g.stocks, name, qty) }), `Продано: ${name}, ${qty} шт`);
     close();
   };
 
   const sellBusiness = (id: string) => {
     const b = data.business.find(x => x.id === id);
     if (!b) return;
-    patch(g => ({ business: g.business.filter(x => x.id !== id) }));
+    patch(g => ({ business: g.business.filter(x => x.id !== id) }), `Продано: ${b.name}`);
     close();
   };
 
@@ -210,7 +239,7 @@ export function Assets404Screen() {
     if (!group) return;
     const qty = Math.min(deal.quantity, group.quantity);
     if (qty <= 0) return;
-    patch(g => ({ stocks: [...takeFromLots(g.stocks, 'TO', qty), { id: generateId(), name: 'TP', quantity: qty, price: deal.price }] }));
+    patch(g => ({ stocks: [...takeFromLots(g.stocks, 'TO', qty), { id: generateId(), name: 'TP', quantity: qty, price: deal.price }] }), `Обмен: ${qty} TO на TP`);
     close();
   };
 
@@ -224,11 +253,11 @@ export function Assets404Screen() {
     const income = calc404BusinessIncome(smallBusiness);
     if (!await confirm({
       title: 'Продать весь мелкий бизнес?',
-      message: `Уйдут ${smallBusiness.length} шт., доход ${money(income)} в месяц пропадёт.`,
+      message: `Уйдут ${smallBusiness.length} шт., доход ${money(income)} в месяц пропадёт.${refundNote(smallBusiness)}`,
       confirmText: 'Продать все',
       tone: 'danger',
     })) return;
-    patch(g => ({ business: g.business.filter(x => x.type !== 'small') }));
+    patch(g => ({ business: g.business.filter(x => x.type !== 'small') }), 'Мелкий бизнес продан');
   };
   const propExpenses = calc404PropertyExpenses(data.property);
   const whimValue = data.whims.reduce((s, x) => s + x.cost, 0);
@@ -391,7 +420,7 @@ export function Assets404Screen() {
           onClose={close}
           footer={<>
             <button type="button" className="btn" onClick={close}>Отмена</button>
-            <button type="button" className="btn btn-accent" onClick={save}>{editor.id ? 'Сохранить' : 'Добавить'}</button>
+            <button type="button" className="btn btn-accent" onClick={save} disabled={editor.category === 'stocks' && stockForm.quantity <= 0}>{editor.id ? 'Сохранить' : 'Добавить'}</button>
           </>}
         >
           {editor.category === 'stocks' && <>
@@ -399,7 +428,7 @@ export function Assets404Screen() {
               <Chips options={STOCK_404_NAMES.map(n => ({ value: n, label: n }))} value={stockForm.name} onChange={name => setStockForm({ ...stockForm, name })} />
             </Field>
             <FieldRow>
-              <Field label="Количество"><CountInput value={stockForm.quantity} onChange={quantity => setStockForm({ ...stockForm, quantity })} /></Field>
+              <Field label="Количество" hint={stockForm.quantity <= 0 ? 'Укажите, сколько акций' : undefined}><CountInput value={stockForm.quantity} onChange={quantity => setStockForm({ ...stockForm, quantity })} /></Field>
               <Field label="Цена за акцию"><MoneyInput value={stockForm.price} onChange={price => setStockForm({ ...stockForm, price })} /></Field>
             </FieldRow>
             <KeyValues rows={[{ label: 'Всего', value: money(stockForm.quantity * stockForm.price), strong: true }]} />
@@ -414,6 +443,7 @@ export function Assets404Screen() {
               <Field label="Доход в месяц"><MoneyInput value={bizForm.income} onChange={income => setBizForm({ ...bizForm, income })} allowNegative /></Field>
               <Field label="Стоимость (необяз.)"><MoneyInput value={bizForm.cost} onChange={cost => setBizForm({ ...bizForm, cost })} /></Field>
             </FieldRow>
+            {!editor.id && <DealEstimate invested={bizForm.cost} monthly={bizForm.income} />}
           </>}
           {editor.category === 'property' && <>
             <Field label="Что покупаете" hint={`Содержание ${money(propertyMeta(propForm.type).expense)} в месяц, максимум ${propertyMeta(propForm.type).limit}`}>
@@ -423,11 +453,11 @@ export function Assets404Screen() {
                 onChange={type => setPropForm({ ...propForm, type })}
               />
             </Field>
-            <Field label="Название"><TextInput value={propForm.name} onChange={name => setPropForm({ ...propForm, name })} placeholder={propertyMeta(propForm.type).label} /></Field>
+            <Field label="Название (необязательно)"><TextInput value={propForm.name} onChange={name => setPropForm({ ...propForm, name })} placeholder={propertyMeta(propForm.type).label} /></Field>
             <Field label="Стоимость"><MoneyInput value={propForm.cost} onChange={cost => setPropForm({ ...propForm, cost })} /></Field>
           </>}
           {editor.category === 'whims' && <>
-            <Field label="Название"><TextInput value={whimForm.name} onChange={name => setWhimForm({ ...whimForm, name })} placeholder="Причуда" /></Field>
+            <Field label="Название (необязательно)"><TextInput value={whimForm.name} onChange={name => setWhimForm({ ...whimForm, name })} placeholder="Причуда" /></Field>
             <Field label="Стоимость"><MoneyInput value={whimForm.cost} onChange={cost => setWhimForm({ ...whimForm, cost })} /></Field>
           </>}
         </Sheet>

@@ -1,3 +1,4 @@
+import { DealEstimate } from '../DealEstimate';
 import { useEffect, useState } from 'react';
 import { useGame } from '../useGame';
 import { PaydayReminder } from './PaydayReminder';
@@ -84,8 +85,8 @@ export function Assets303Screen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intent]);
 
-  const patch303 = (fn: (g: typeof data) => Partial<typeof data>) =>
-    updateSession(prev => ({ ...prev, game303: { ...prev.game303, ...fn(prev.game303) } }));
+  const patch303 = (fn: (g: typeof data) => Partial<typeof data>, label: string, extra?: (prev: typeof session) => Partial<typeof session>) =>
+    updateSession(prev => ({ ...prev, ...extra?.(prev), game303: { ...prev.game303, ...fn(prev.game303) } }), label);
 
   const upsert = <T extends { id: string }>(list: T[], item: T, id: string | null) =>
     id ? list.map(x => x.id === id ? item : x) : [...list, item];
@@ -96,18 +97,19 @@ export function Assets303Screen() {
     const { category: cat, id } = editor;
     const newId = id ?? generateId();
     if (cat === 'stocks') {
-      if (!stockForm.name.trim()) return;
-      patch303(g => ({ stocks: upsert(g.stocks, { ...stockForm, id: newId }, id) }));
+      const name = stockForm.name.trim() || 'Акции';
+      patch303(g => ({ stocks: upsert(g.stocks, { ...stockForm, name, id: newId }, id) }), id ? 'Изменения сохранены' : `Куплено: ${name}`);
     } else if (cat === 'realEstate') {
-      if (!reForm.description.trim()) return;
+      const description = reForm.description.trim() || 'Недвижимость';
       const loanPrincipal = Math.max(0, reForm.cost - reForm.downPayment);
-      patch303(g => ({ realEstate: upsert(g.realEstate, { ...reForm, loanPrincipal, id: newId }, id) }));
+      patch303(g => ({ realEstate: upsert(g.realEstate, { ...reForm, description, loanPrincipal, id: newId }, id) }), id ? 'Изменения сохранены' : `Куплено: ${description}`);
     } else if (cat === 'business') {
       const name = bizForm.name.trim() || (bizForm.type === 'small' ? 'Мелкий бизнес' : 'Крупный бизнес');
       const editing = data.business.find(x => x.id === id);
       const smallCount = data.business.filter(x => x.type === 'small').length;
       const futureSmall = smallCount - (editing?.type === 'small' ? 1 : 0) + (bizForm.type === 'small' ? 1 : 0);
-      if (hasSalary && (bizForm.type === 'large' || futureSmall > 1)) {
+      const mustQuit = hasSalary && (bizForm.type === 'large' || futureSmall > 1);
+      if (mustQuit) {
         const quit = await confirm({
           title: 'Придётся уволиться',
           message: 'Пока игрок получает зарплату, можно держать только один мелкий бизнес. Чтобы добавить этот, зарплата обнулится.',
@@ -115,22 +117,23 @@ export function Assets303Screen() {
           tone: 'danger',
         });
         if (!quit) return;
-        updateSession(prev => ({ ...prev, income: { ...prev.income, salary: 0 } }));
       }
-      patch303(g => ({ business: upsert(g.business, { ...bizForm, name, id: newId }, id) }));
+      // Увольнение и покупка — одно действие: «Отменить» вернёт и зарплату.
+      patch303(g => ({ business: upsert(g.business, { ...bizForm, name, id: newId }, id) }), id ? 'Изменения сохранены' : `Открыт: ${name}`,
+        mustQuit ? prev => ({ income: { ...prev.income, salary: 0 } }) : undefined);
     } else if (cat === 'cars') {
-      if (!carForm.name.trim()) return;
-      patch303(g => ({ cars: upsert(g.cars, { ...carForm, id: newId }, id) }));
+      const carName = carForm.name.trim() || 'Машина';
+      patch303(g => ({ cars: upsert(g.cars, { ...carForm, name: carName, id: newId }, id) }), id ? 'Изменения сохранены' : `Куплено: ${carName}`);
     } else {
       if (landForm.acres <= 0) return;
-      patch303(g => ({ land: upsert(g.land, { ...landForm, id: newId }, id) }));
+      patch303(g => ({ land: upsert(g.land, { ...landForm, id: newId }, id) }), id ? 'Изменения сохранены' : `Куплено: ${landForm.acres} акров`);
     }
     close();
   };
 
   const remove = async (cat: Category, id: string) => {
     if (!await confirm({ title: 'Удалить запись?', message: 'Актив исчезнет без продажи — для ошибочно добавленных записей.', confirmText: 'Удалить', tone: 'danger' })) return;
-    patch303(g => ({ [cat]: (g[cat] as { id: string }[]).filter(x => x.id !== id) }) as Partial<typeof data>);
+    patch303(g => ({ [cat]: (g[cat] as { id: string }[]).filter(x => x.id !== id) }) as Partial<typeof data>, 'Запись удалена');
     close();
   };
 
@@ -172,7 +175,7 @@ export function Assets303Screen() {
       if (cat === 'land') return { land: g.land.flatMap(l => l.id !== id ? [l] : l.acres - r.qty > 0 ? [{ ...l, acres: l.acres - r.qty }] : []) };
       if (cat === 'realEstate') return { realEstate: g.realEstate.filter(x => x.id !== id) };
       return { cars: g.cars.filter(x => x.id !== id) };
-    });
+    }, `Продано: ${r.title}`);
     close();
   };
 
@@ -184,7 +187,7 @@ export function Assets303Screen() {
     const amount = Math.max(0, paydown.amount);
     const nextPrincipal = Math.max(0, asset.loanPrincipal - amount);
     const nextPayment = nextPrincipal === 0 ? 0 : paydown.newPayment;
-    patch303(g => ({ realEstate: g.realEstate.map(x => x.id === asset.id ? { ...x, loanPrincipal: nextPrincipal, loanPayment: nextPayment } : x) }));
+    patch303(g => ({ realEstate: g.realEstate.map(x => x.id === asset.id ? { ...x, loanPrincipal: nextPrincipal, loanPayment: nextPayment } : x) }), nextPrincipal === 0 ? 'Кредит погашен' : 'Кредит частично погашен');
     close();
   };
 
@@ -319,11 +322,11 @@ export function Assets303Screen() {
           onClose={close}
           footer={<>
             <button type="button" className="btn" onClick={close}>Отмена</button>
-            <button type="button" className="btn btn-accent" onClick={save}>{editor.id ? 'Сохранить' : 'Добавить'}</button>
+            <button type="button" className="btn btn-accent" onClick={save} disabled={editor.category === 'land' && landForm.acres <= 0}>{editor.id ? 'Сохранить' : 'Добавить'}</button>
           </>}
         >
           {editor.category === 'stocks' && <>
-            <Field label="Название"><TextInput value={stockForm.name} onChange={name => setStockForm({ ...stockForm, name })} placeholder="APP" /></Field>
+            <Field label="Название (необязательно)"><TextInput value={stockForm.name} onChange={name => setStockForm({ ...stockForm, name })} placeholder="APP" /></Field>
             <Chips options={STOCK_TEMPLATES.map(v => ({ value: v, label: v }))} value={stockForm.name} onChange={name => setStockForm({ ...stockForm, name })} />
             <FieldRow>
               <Field label="Количество"><CountInput value={stockForm.quantity} onChange={quantity => setStockForm({ ...stockForm, quantity })} /></Field>
@@ -338,9 +341,10 @@ export function Assets303Screen() {
             </Field>
             <Field label="Название (необязательно)"><TextInput value={bizForm.name} onChange={name => setBizForm({ ...bizForm, name })} placeholder={bizForm.type === 'small' ? 'Мелкий бизнес' : 'Крупный бизнес'} /></Field>
             <Field label="Доход в месяц"><MoneyInput value={bizForm.income} onChange={income => setBizForm({ ...bizForm, income })} allowNegative /></Field>
+            {!editor.id && <DealEstimate monthly={bizForm.income} />}
           </>}
           {editor.category === 'realEstate' && <>
-            <Field label="Описание"><TextInput value={reForm.description} onChange={description => setReForm({ ...reForm, description })} placeholder="Квартира, дом, гараж мечты" /></Field>
+            <Field label="Описание (необязательно)"><TextInput value={reForm.description} onChange={description => setReForm({ ...reForm, description })} placeholder="Квартира, дом, гараж мечты" /></Field>
             <FieldRow>
               <Field label="Стоимость"><MoneyInput value={reForm.cost} onChange={cost => setReForm({ ...reForm, cost })} /></Field>
               <Field label="Первый взнос"><MoneyInput value={reForm.downPayment} onChange={downPayment => setReForm({ ...reForm, downPayment })} /></Field>
@@ -353,14 +357,15 @@ export function Assets303Screen() {
               { label: 'Тело кредита', value: money(Math.max(0, reForm.cost - reForm.downPayment)), tone: 'neg' },
               { label: 'Доход в месяц', value: money(reForm.rent - reForm.loanPayment), tone: toneOf(reForm.rent - reForm.loanPayment), strong: true },
             ]} />
+            {!editor.id && <DealEstimate invested={reForm.downPayment} monthly={reForm.rent - reForm.loanPayment} />}
           </>}
           {editor.category === 'cars' && <>
-            <Field label="Название"><TextInput value={carForm.name} onChange={name => setCarForm({ ...carForm, name })} placeholder="Марка машины" /></Field>
+            <Field label="Название (необязательно)"><TextInput value={carForm.name} onChange={name => setCarForm({ ...carForm, name })} placeholder="Марка машины" /></Field>
             <Field label="Цена покупки"><MoneyInput value={carForm.purchasePrice} onChange={purchasePrice => setCarForm({ ...carForm, purchasePrice })} /></Field>
           </>}
           {editor.category === 'land' && <>
             <FieldRow>
-              <Field label="Акров"><CountInput value={landForm.acres} onChange={acres => setLandForm({ ...landForm, acres })} /></Field>
+              <Field label="Акров" hint={landForm.acres <= 0 ? 'Укажите, сколько акров' : undefined}><CountInput value={landForm.acres} onChange={acres => setLandForm({ ...landForm, acres })} /></Field>
               <Field label="Цена за акр"><MoneyInput value={landForm.pricePerAcre} onChange={pricePerAcre => setLandForm({ ...landForm, pricePerAcre })} /></Field>
             </FieldRow>
             <KeyValues rows={[{ label: 'Стоимость', value: money(landForm.acres * landForm.pricePerAcre), strong: true }]} />

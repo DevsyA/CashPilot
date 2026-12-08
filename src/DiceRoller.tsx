@@ -2,6 +2,8 @@ import { useState, useCallback, useEffect, useRef, type CSSProperties } from 're
 import { useGame } from './useGame';
 import './DiceRoller.css';
 import { DieIcon } from './icons';
+import { hasOpenLayer, isTyping } from './layers';
+import { vibrate } from './prefs';
 
 // Dot positions for each face value (1-6) on a 3x3 grid
 const DOT_PATTERNS: Record<number, [number, number][]> = {
@@ -127,6 +129,9 @@ export function DiceRoller() {
 
                 const total = finals.reduce((a, b) => a + b, 0);
                 speakMove(total);
+                vibrate(finals.includes(6) ? [30, 40, 30] : 25);
+                const sixes = finals.filter(v => v === 6).length;
+                updateSession(prev => ({ ...prev, stats: { ...prev.stats, diceRolls: prev.stats.diceRolls + 1, sixes: prev.stats.sixes + sixes } }));
 
                 if (diceCount === 1 && finals[0] === 6) {
                     const nextStreak = sixStreak + 1;
@@ -159,6 +164,22 @@ export function DiceRoller() {
         }, 60);
     }, [diceCount, rolling, rollLocked, sixStreak, session.gameVersion, session.options, updateSession, playRollSound, speakMove]);
 
+    // R — бросить (раскладка не важна), Esc — закрыть панель, если поверх неё нет окна.
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (event.ctrlKey || event.metaKey || event.altKey || event.repeat || isTyping(event.target) || hasOpenLayer()) return;
+            if (event.code === 'KeyR') {
+                event.preventDefault();
+                setOpen(true);
+                roll();
+            } else if (event.key === 'Escape' && open) {
+                setOpen(false);
+            }
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [open, roll]);
+
     const total = values.reduce((a, b) => a + b, 0);
     const activeOpts = session.gameVersion === '202' ? session.options.filter(o => o.status === 'active').length : 0;
     const diceStyle = { '--dice-color': diceSettings.color || '#1d293b' } as CSSProperties;
@@ -167,7 +188,7 @@ export function DiceRoller() {
     return (
         <>
             {/* FAB button */}
-            <button className={`dice-fab ${open ? 'open' : ''}`} onClick={() => setOpen(!open)} aria-label="Кубики" aria-expanded={open}>
+            <button className={`dice-fab ${open ? 'open' : ''}`} onClick={() => setOpen(!open)} aria-label="Кубики" aria-expanded={open} title="Кубики (R)">
                 <DieIcon />
             </button>
 

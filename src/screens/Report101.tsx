@@ -43,6 +43,7 @@ export function Life101() {
         perChild={expenses.childExpensePerChild}
         onCount={value => setExpense('numberOfChildren', value)}
         onPerChild={value => setExpense('childExpensePerChild', value)}
+        max={3}
       />
       <LoanTile
         label="Банковский кредит"

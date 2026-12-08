@@ -1,3 +1,4 @@
+import { DealEstimate } from '../DealEstimate';
 import { useEffect, useState } from 'react';
 import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
@@ -6,8 +7,9 @@ import { useNav } from '../nav';
 import { Assets303Screen } from './Assets303Screen';
 import { Assets404Screen } from './Assets404Screen';
 import { calcBusinessCF, calcDividends, calcPassiveIncome, calcRealEstateCF, calcRealEstatePlayerShare } from '../types';
-import type { BusinessAsset, RealEstateAsset, StockAsset } from '../types';
+import type { BusinessAsset, GameSession, RealEstateAsset, StockAsset } from '../types';
 import { generateId } from '../utils';
+import { sameTicker, upsertStock } from '../stocks';
 import {
   AddButton, Chips, Empty, Field, FieldRow, KeyValues, ListItem, MoneyInput, CountInput,
   ScreenHeader, Segmented, Sheet, TextInput, money, toneOf,
@@ -28,6 +30,36 @@ const BUSINESS_TEMPLATES = ['Автомойка', 'Пиццерия', 'Мага�
 const EMPTY_STOCK = { name: '', numberOfShares: 0, costPerShare: 0, dividendPerShare: 0 };
 const EMPTY_RE = { description: '', downPayment: 0, cost: 0, mortgage: 0, cashFlow: 0, owner: 'current' as 'current' | 'other', ownerName: '', ownershipPercent: 100 };
 const EMPTY_BIZ = { description: '', downPayment: 0, cost: 0, liability: 0, cashFlow: 0 };
+
+type SplitKind = 'split' | 'reverse';
+
+/**
+ * Дробление 2:1 удваивает количество и делит цены пополам, обратное 1:2 — наоборот.
+ * Касается всех партий акции, а также активных опционов и коротких продаж на неё.
+ * Нечётное количество при обратном дроблении округляется в пользу игрока.
+ */
+function applySplit(session: GameSession, ticker: string, kind: SplitKind): GameSession {
+  const split = kind === 'split';
+  const shares = (n: number, playerWantsMore: boolean) =>
+    split ? n * 2 : playerWantsMore ? Math.ceil(n / 2) : Math.floor(n / 2);
+  const price = (p: number) => split ? p / 2 : p * 2;
+  return {
+    ...session,
+    assets: {
+      ...session.assets,
+      stocks: session.assets.stocks.map(s => sameTicker(s.name, ticker)
+        ? { ...s, numberOfShares: shares(s.numberOfShares, true), costPerShare: price(s.costPerShare), dividendPerShare: price(s.dividendPerShare) }
+        : s),
+    },
+    options: session.options.map(o => o.status === 'active' && sameTicker(o.assetName, ticker)
+      ? { ...o, quantity: shares(o.quantity, true), strikePrice: price(o.strikePrice) }
+      : o),
+    // В короткой продаже акции взяты в долг: меньше акций — меньше возвращать.
+    shortSales: session.shortSales.map(x => x.status !== 'exercised' && sameTicker(x.assetName, ticker)
+      ? { ...x, numberOfShares: shares(x.numberOfShares, false), pricePerShare: price(x.pricePerShare) }
+      : x),
+  };
+}
 
 const CATEGORY_NOUN: Record<Category, string> = { stocks: 'акции', realEstate: 'недвижимость', business: 'бизнес' };
 
@@ -72,22 +104,18 @@ function AssetsLegacyScreen() {
     if (!editor || editor.kind !== 'form') return;
     const { id } = editor;
     if (editor.category === 'stocks') {
-      if (!stockForm.name.trim()) return;
-      updateSession(prev => {
-        const stocks = id
-          ? prev.assets.stocks.map(s => s.id === id ? { ...stockForm, id } : s)
-          : [...prev.assets.stocks, { ...stockForm, id: generateId() }];
-        return { ...prev, assets: { ...prev.assets, stocks } };
-      });
+      const lot = { ...stockForm, name: stockForm.name.trim() || 'Акции', id: id ?? generateId() };
+      const merging = a.stocks.some(s => s.id !== id && sameTicker(s.name, lot.name));
+      updateSession(prev => ({ ...prev, assets: { ...prev.assets, stocks: upsertStock(prev.assets.stocks, lot, id) } }),
+        merging ? `Докуплено: ${lot.name}` : id ? 'Изменения сохранены' : `Куплено: ${lot.name}`);
     } else if (editor.category === 'realEstate') {
-      if (!reForm.description.trim()) return;
-      const next = { ...reForm, mortgage: Math.max(0, reForm.cost - reForm.downPayment) };
+      const next = { ...reForm, description: reForm.description.trim() || 'Недвижимость', mortgage: Math.max(0, reForm.cost - reForm.downPayment) };
       updateSession(prev => {
         const realEstate = id
           ? prev.assets.realEstate.map(r => r.id === id ? { ...next, id } : r)
           : [...prev.assets.realEstate, { ...next, id: generateId() }];
         return { ...prev, assets: { ...prev.assets, realEstate } };
-      });
+      }, id ? 'Изменения сохранены' : `Куплено: ${next.description}`);
     } else {
       const next = { ...bizForm, description: bizForm.description.trim() || 'Бизнес' };
       updateSession(prev => {
@@ -95,7 +123,7 @@ function AssetsLegacyScreen() {
           ? prev.assets.business.map(b => b.id === id ? { ...next, id } : b)
           : [...prev.assets.business, { ...next, id: generateId() }];
         return { ...prev, assets: { ...prev.assets, business } };
-      });
+      }, id ? 'Изменения сохранены' : `Куплено: ${next.description}`);
     }
     close();
   };
@@ -115,7 +143,7 @@ function AssetsLegacyScreen() {
         realEstate: cat === 'realEstate' ? prev.assets.realEstate.filter(r => r.id !== id) : prev.assets.realEstate,
         business: cat === 'business' ? prev.assets.business.filter(b => b.id !== id) : prev.assets.business,
       },
-    }));
+    }), 'Запись удалена');
     close();
   };
 
@@ -168,7 +196,7 @@ function AssetsLegacyScreen() {
       }
       if (cat === 'realEstate') return { ...prev, assets: { ...prev.assets, realEstate: prev.assets.realEstate.filter(r => r.id !== id) } };
       return { ...prev, assets: { ...prev.assets, business: prev.assets.business.filter(b => b.id !== id) } };
-    });
+    }, `Продано: ${result.title}`);
     close();
   };
 
@@ -178,6 +206,21 @@ function AssetsLegacyScreen() {
   const bizValue = a.business.reduce((s, x) => s + x.cost, 0);
   const catIncome = category === 'stocks' ? calcDividends(a) : category === 'realEstate' ? calcRealEstateCF(a) : calcBusinessCF(a);
   const catValue = category === 'stocks' ? stockValue : category === 'realEstate' ? reValue : bizValue;
+
+  const splitStock = async (ticker: string, kind: SplitKind) => {
+    const isOptionsGame = session.gameVersion === '202';
+    const ok = await confirm({
+      title: kind === 'split' ? `Дробление ${ticker} 2:1` : `Обратное дробление ${ticker} 1:2`,
+      message: (kind === 'split'
+        ? 'Количество акций удвоится, цена и дивиденд на акцию уменьшатся вдвое.'
+        : 'Количество акций уменьшится вдвое (нечётное округлится в вашу пользу), цена и дивиденд на акцию удвоятся.')
+        + ` Изменятся все партии ${ticker}${isOptionsGame ? ', а также опционы и короткие продажи на неё' : ''}.`,
+      confirmText: 'Применить',
+    });
+    if (!ok) return;
+    updateSession(prev => applySplit(prev, ticker, kind), kind === 'split' ? `Дробление ${ticker} 2:1` : `Обратное дробление ${ticker}`);
+    close();
+  };
 
   const findStock = (id: string) => a.stocks.find(s => s.id === id) as StockAsset;
   const findRe = (id: string) => a.realEstate.find(r => r.id === id) as RealEstateAsset;
@@ -299,6 +342,12 @@ function AssetsLegacyScreen() {
             </>}
           >
             <KeyValues rows={rows} />
+            {cat === 'stocks' && (
+              <div className="split-actions">
+                <button type="button" className="btn btn-sm" onClick={() => splitStock(findStock(id).name, 'split')}>Дробление 2:1</button>
+                <button type="button" className="btn btn-sm" onClick={() => splitStock(findStock(id).name, 'reverse')}>Обратное 1:2</button>
+              </div>
+            )}
           </Sheet>
         );
       })()}
@@ -314,7 +363,7 @@ function AssetsLegacyScreen() {
           </>}
         >
           {editor.category === 'stocks' && <>
-            <Field label="Название">
+            <Field label="Название (необязательно)" hint={a.stocks.some(s => s.id !== editor.id && stockForm.name.trim() && sameTicker(s.name, stockForm.name)) ? 'Такая акция уже есть — покупка добавится к позиции по средней цене' : undefined}>
               <TextInput value={stockForm.name} onChange={name => setStockForm({ ...stockForm, name })} placeholder="Например, MYT4U" list="asset-name-templates" />
             </Field>
             <Chips options={STOCK_TEMPLATES.map(v => ({ value: v, label: v }))} value={stockForm.name} onChange={name => setStockForm({ ...stockForm, name })} />
@@ -329,10 +378,11 @@ function AssetsLegacyScreen() {
               { label: 'Всего потрачено', value: money(stockForm.numberOfShares * stockForm.costPerShare), strong: true },
               { label: 'Дивиденды в месяц', value: money(stockForm.numberOfShares * stockForm.dividendPerShare), tone: 'pos' },
             ]} />
+            {!editor.id && <DealEstimate invested={stockForm.numberOfShares * stockForm.costPerShare} monthly={stockForm.numberOfShares * stockForm.dividendPerShare} />}
           </>}
 
           {editor.category === 'realEstate' && <>
-            <Field label="Описание">
+            <Field label="Описание (необязательно)">
               <TextInput value={reForm.description} onChange={description => setReForm({ ...reForm, description })} placeholder="Например, дом 3/2" />
             </Field>
             <Chips options={REAL_ESTATE_TEMPLATES.map(v => ({ value: v, label: v }))} value={reForm.description} onChange={description => setReForm({ ...reForm, description })} />
@@ -360,6 +410,7 @@ function AssetsLegacyScreen() {
               { label: 'Ипотека', value: money(Math.max(0, reForm.cost - reForm.downPayment)), tone: 'neg' },
               { label: 'Мой поток в месяц', value: money(calcRealEstatePlayerShare(reForm.cashFlow, reForm)), tone: toneOf(reForm.cashFlow), strong: true },
             ]} />
+            {!editor.id && <DealEstimate invested={calcRealEstatePlayerShare(reForm.downPayment, reForm)} monthly={calcRealEstatePlayerShare(reForm.cashFlow, reForm)} />}
           </>}
 
           {editor.category === 'business' && <>
@@ -375,6 +426,7 @@ function AssetsLegacyScreen() {
               <Field label="Долг"><MoneyInput value={bizForm.liability} onChange={v => setBizForm({ ...bizForm, liability: v })} /></Field>
               <Field label="Поток в месяц"><MoneyInput value={bizForm.cashFlow} onChange={v => setBizForm({ ...bizForm, cashFlow: v })} allowNegative /></Field>
             </FieldRow>
+            {!editor.id && <DealEstimate invested={bizForm.downPayment || bizForm.cost} monthly={bizForm.cashFlow} />}
           </>}
         </Sheet>
       )}

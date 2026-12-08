@@ -8,7 +8,7 @@ export interface GoalAction {
 }
 
 /** Главное действие, которое открывается при выполнении цели версии. */
-export function useGoalAction(summary: FinanceSummary): GoalAction | null {
+export function useGoalAction(summary: FinanceSummary, onWin?: () => void): GoalAction | null {
   const { session, updateSession, triggerAnimation } = useGame();
   const confirm = useConfirm();
   const { goal, passiveIncome } = summary;
@@ -25,7 +25,7 @@ export function useGoalAction(summary: FinanceSummary): GoalAction | null {
         targetIncome: startIncome + 50000,
         assets: prev.fastTrack?.assets ?? [],
       },
-    }));
+    }), 'Вы на скоростной дорожке');
   };
 
   if (goal.kind === 'ratRace') {
@@ -62,7 +62,7 @@ export function useGoalAction(summary: FinanceSummary): GoalAction | null {
         });
         if (!ok) return;
         triggerAnimation('vortex');
-        updateSession(prev => ({ ...prev, game404: { ...prev.game404, onOuterCircle: true } }));
+        updateSession(prev => ({ ...prev, game404: { ...prev.game404, onOuterCircle: true } }), 'Вы на внешнем круге');
       },
     };
   }
@@ -78,6 +78,8 @@ export function useGoalAction(summary: FinanceSummary): GoalAction | null {
         });
         if (!ok) return;
         triggerAnimation('confetti');
+        updateSession(prev => ({ ...prev, wonAt: prev.wonAt ?? Date.now() }));
+        onWin?.();
       },
     };
   }

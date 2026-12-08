@@ -1,4 +1,5 @@
-import { createContext, useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useRef, useState, type ReactNode } from 'react';
+import { useEscapeLayer } from './layers';
 
 export type ConfirmDialogOptions = {
   title?: string;
@@ -57,14 +58,7 @@ export function ConfirmDialogProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  useEffect(() => {
-    if (!state.open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [close, state.open]);
+  useEscapeLayer(() => close(false), state.open);
 
   return (
     <ConfirmDialogContext.Provider value={{ confirm }}>

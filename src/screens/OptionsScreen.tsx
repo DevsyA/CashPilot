@@ -53,24 +53,24 @@ export function OptionsScreen() {
   };
 
   const saveOption = (id: string | null) => {
-    if (!optForm.assetName.trim()) return;
+    const form = { ...optForm, assetName: optForm.assetName.trim() || 'Акции' };
     updateSession(prev => ({
       ...prev,
       options: id
-        ? prev.options.map(o => o.id === id ? { ...o, ...optForm } : o)
-        : [...prev.options, { ...optForm, id: generateId(), status: 'active' }],
-    }));
+        ? prev.options.map(o => o.id === id ? { ...o, ...form } : o)
+        : [...prev.options, { ...form, id: generateId(), status: 'active' }],
+    }), id ? 'Изменения сохранены' : `Опцион ${form.type} на ${form.assetName}`);
     close();
   };
 
   const saveShort = (id: string | null) => {
-    if (!shortForm.assetName.trim()) return;
+    const form = { ...shortForm, assetName: shortForm.assetName.trim() || 'Акции' };
     updateSession(prev => ({
       ...prev,
       shortSales: id
-        ? prev.shortSales.map(s => s.id === id ? { ...s, ...shortForm } : s)
-        : [...prev.shortSales, { ...shortForm, id: generateId(), status: 'active' }],
-    }));
+        ? prev.shortSales.map(s => s.id === id ? { ...s, ...form } : s)
+        : [...prev.shortSales, { ...form, id: generateId(), status: 'active' }],
+    }), id ? 'Изменения сохранены' : `Короткая продажа ${form.assetName}`);
     close();
   };
 
@@ -78,23 +78,23 @@ export function OptionsScreen() {
     if (!await confirm({ title: 'Удалить запись?', message: 'Запись исчезнет без расчёта результата.', confirmText: 'Удалить', tone: 'danger' })) return;
     updateSession(prev => kind === 'option'
       ? { ...prev, options: prev.options.filter(o => o.id !== id) }
-      : { ...prev, shortSales: prev.shortSales.filter(s => s.id !== id) });
+      : { ...prev, shortSales: prev.shortSales.filter(s => s.id !== id) }, 'Запись удалена');
     close();
   };
 
   const expire = (id: string) => {
-    updateSession(prev => ({ ...prev, options: prev.options.map(x => x.id === id ? { ...x, status: 'expired' } : x) }));
+    updateSession(prev => ({ ...prev, options: prev.options.map(x => x.id === id ? { ...x, status: 'expired' } : x) }), 'Опцион истёк');
     close();
   };
 
   const exercise = () => {
     if (editor?.kind === 'exercise-option') {
       const o = options.find(x => x.id === editor.id); if (!o) return;
-      updateSession(prev => ({ ...prev, options: prev.options.map(x => x.id === o.id ? { ...x, status: 'exercised', executionPrice: execPrice } : x) }));
+      updateSession(prev => ({ ...prev, options: prev.options.map(x => x.id === o.id ? { ...x, status: 'exercised', executionPrice: execPrice } : x) }), 'Опцион исполнен');
     }
     if (editor?.kind === 'exercise-short') {
       const s = shorts.find(x => x.id === editor.id); if (!s) return;
-      updateSession(prev => ({ ...prev, shortSales: prev.shortSales.map(x => x.id === s.id ? { ...x, status: 'exercised', executionPrice: execPrice } : x) }));
+      updateSession(prev => ({ ...prev, shortSales: prev.shortSales.map(x => x.id === s.id ? { ...x, status: 'exercised', executionPrice: execPrice } : x) }), 'Короткая продажа закрыта');
     }
     close();
   };
@@ -164,7 +164,7 @@ export function OptionsScreen() {
             <KeyValues rows={[
               { label: 'Тип', value: o.type === 'call' ? 'Call — право купить' : 'Put — право продать' },
               { label: 'Strike', value: money(o.strikePrice) },
-              { label: 'Контрактов', value: String(o.quantity) },
+              { label: 'Штук', value: String(o.quantity) },
               { label: 'Осталось кругов', value: String(o.expiresInTurns) },
               ...(o.status === 'exercised' && o.executionPrice !== undefined ? [{ label: 'Результат', value: signedMoney(optionPL(o, o.executionPrice)), tone: toneOf(optionPL(o, o.executionPrice)), strong: true }] : []),
             ]} />
@@ -202,14 +202,14 @@ export function OptionsScreen() {
             <button type="button" className="btn btn-accent" onClick={() => saveOption(editor.id)}>{editor.id ? 'Сохранить' : 'Добавить'}</button>
           </>}
         >
-          <Field label="Актив"><TextInput value={optForm.assetName} onChange={assetName => setOptForm({ ...optForm, assetName })} placeholder="MYT4U" list="asset-name-templates" /></Field>
+          <Field label="Актив (необязательно)"><TextInput value={optForm.assetName} onChange={assetName => setOptForm({ ...optForm, assetName })} placeholder="MYT4U" list="asset-name-templates" /></Field>
           <Chips options={TEMPLATES.map(v => ({ value: v, label: v }))} value={optForm.assetName} onChange={assetName => setOptForm({ ...optForm, assetName })} />
           <Field label="Тип">
             <Chips options={[{ value: 'call', label: 'Call — купить' }, { value: 'put', label: 'Put — продать' }]} value={optForm.type} onChange={type => setOptForm({ ...optForm, type })} />
           </Field>
           <Field label="Цена исполнения (strike)"><MoneyInput value={optForm.strikePrice} onChange={strikePrice => setOptForm({ ...optForm, strikePrice })} /></Field>
           <FieldRow>
-            <Field label="Контрактов"><CountInput value={optForm.quantity} onChange={quantity => setOptForm({ ...optForm, quantity })} placeholder="1" /></Field>
+            <Field label="Штук"><CountInput value={optForm.quantity} onChange={quantity => setOptForm({ ...optForm, quantity })} placeholder="100" /></Field>
             <Field label="Истекает через, кругов"><CountInput value={optForm.expiresInTurns} onChange={expiresInTurns => setOptForm({ ...optForm, expiresInTurns })} placeholder="3" /></Field>
           </FieldRow>
         </Sheet>
@@ -222,7 +222,7 @@ export function OptionsScreen() {
             <button type="button" className="btn btn-accent" onClick={() => saveShort(editor.id)}>{editor.id ? 'Сохранить' : 'Открыть'}</button>
           </>}
         >
-          <Field label="Акция"><TextInput value={shortForm.assetName} onChange={assetName => setShortForm({ ...shortForm, assetName })} placeholder="MYT4U" list="asset-name-templates" /></Field>
+          <Field label="Акция (необязательно)"><TextInput value={shortForm.assetName} onChange={assetName => setShortForm({ ...shortForm, assetName })} placeholder="MYT4U" list="asset-name-templates" /></Field>
           <Chips options={TEMPLATES.map(v => ({ value: v, label: v }))} value={shortForm.assetName} onChange={assetName => setShortForm({ ...shortForm, assetName })} />
           <FieldRow>
             <Field label="Акций"><CountInput value={shortForm.numberOfShares} onChange={numberOfShares => setShortForm({ ...shortForm, numberOfShares })} /></Field>

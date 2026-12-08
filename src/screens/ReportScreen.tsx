@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import { useGame } from '../useGame';
+import { ResultsSheet } from './ResultsSheet';
 import { useNav } from '../nav';
 import { getFinanceSummary } from '../finance';
 import { useGoalAction } from '../useGoalAction';
@@ -12,7 +14,8 @@ export function ReportScreen() {
   const { session } = useGame();
   const { navigate } = useNav();
   const summary = getFinanceSummary(session);
-  const goalAction = useGoalAction(summary);
+  const [showResults, setShowResults] = useState(false);
+  const goalAction = useGoalAction(summary, () => setShowResults(true));
   const { goal } = summary;
   const remaining = Math.max(0, goal.target - goal.current);
   const version = session.gameVersion;
@@ -23,7 +26,9 @@ export function ReportScreen() {
       ? `Выполнено ${goal.requirements.filter(item => item.done).length} из ${goal.requirements.filter(item => !item.manual).length} условий`
       : summary.totalExpenses === 0 && goal.kind === 'ratRace'
         ? 'Заполните расходы ниже, чтобы увидеть цель'
-        : `Не хватает ${money(remaining)} пассивного дохода`;
+        : goal.kind === 'outer404'
+          ? `Не хватает ${money(remaining)} cashflow`
+          : `Не хватает ${money(remaining)} пассивного дохода`;
 
   return (
     <div className="screen screen-report">
@@ -79,6 +84,7 @@ export function ReportScreen() {
 
       {version === '303' ? <Life303 /> : version === '404' ? <Life404 /> : <Life101 />}
       {version === '303' ? <Statement303 /> : version === '404' ? <Statement404 /> : <Statement101 />}
+      {showResults && <ResultsSheet onClose={() => setShowResults(false)} />}
     </div>
   );
 }

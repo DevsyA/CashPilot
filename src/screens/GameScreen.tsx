@@ -3,7 +3,14 @@ import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
 import { useNav } from '../nav';
 import type { DiceAnimationStyle, GameVersion, Gender404 } from '../types';
-import { Chips, Field, ScreenHeader, Section, Sheet, TextInput, Toggle } from '../ui';
+import { Chips, Field, Notice, ScreenHeader, Section, Sheet, TextInput, Toggle, money } from '../ui';
+import { canVibrate, usePref, VIBRATION_KEY } from '../prefs';
+import {
+  applyCard, cardFromSession, cardGroup, LAST_NEW_GAME_KEY, PROFESSIONS_KEY, type LastNewGame, type ProfessionCard,
+} from '../professions';
+import { HotkeysList } from '../HotkeysSheet';
+import { ResultsSheet } from './ResultsSheet';
+import { InstallReminder } from '../InstallPrompt';
 
 export const PLAYER_COLORS = [
   { label: 'Синий', value: '#2563eb' },
@@ -92,16 +99,51 @@ function VersionPicker({ value, onChange, only }: { value: GameVersion; onChange
   );
 }
 
+const GENDER_LABEL: Record<Gender404, string> = { male: 'мужчина', female: 'женщина' };
+
+function cardMeta(card: ProfessionCard) {
+  const parts = [`Cashflow ${card.version}`, `зарплата ${money(card.salary)}`, `Payday ${money(card.payday)}`];
+  if (card.gender) parts.push(GENDER_LABEL[card.gender]);
+  return parts.join(', ');
+}
+
 function NewGameSheet({ onClose }: { onClose: () => void }) {
   const { createNewSession } = useGame();
   const { navigate } = useNav();
-  const [version, setVersion] = useState<GameVersion>('101');
+  const [cards] = usePref<ProfessionCard[]>(PROFESSIONS_KEY, []);
+  const [last, setLast] = usePref<LastNewGame>(LAST_NEW_GAME_KEY, { version: '101', color: '', gender: 'male' });
+  const [version, setVersion] = useState<GameVersion>(last.version);
   const [profession, setProfession] = useState('');
-  const [color, setColor] = useState('');
-  const [gender, setGender] = useState<Gender404>('male');
+  const [color, setColor] = useState(last.color);
+  const [gender, setGender] = useState<Gender404>(last.gender);
+  const [cardId, setCardId] = useState<string | null>(null);
+  const card = cards.find(item => item.id === cardId && item.group === cardGroup(version)) ?? null;
+
+  const pickCard = (id: string) => {
+    if (id === cardId) { setCardId(null); return; }
+    const next = cards.find(item => item.id === id);
+    if (!next) return;
+    setCardId(id);
+    setVersion(next.version);
+    setProfession(next.name);
+    if (next.playerColor) setColor(next.playerColor);
+    if (next.gender) setGender(next.gender);
+  };
 
   const start = () => {
-    createNewSession({ gameVersion: version, profession: profession.trim(), playerColor: color, gender });
+    setLast({ version, color, gender });
+    createNewSession({
+      gameVersion: version,
+      profession: profession.trim(),
+      playerColor: color,
+      gender,
+      apply: card ? base => {
+        const patch = applyCard(card, base);
+        // Пол, выбранный в окне, важнее сохранённого в карточке.
+        if (patch.game404) patch.game404 = { ...patch.game404, gender };
+        return patch;
+      } : undefined,
+    });
     onClose();
     navigate('statement');
   };
@@ -114,9 +156,30 @@ function NewGameSheet({ onClose }: { onClose: () => void }) {
       wide
       footer={<>
         <button type="button" className="btn" onClick={onClose}>Отмена</button>
-        <button type="button" className="btn btn-accent" onClick={start}>Начать и заполнить отчёт</button>
+        <button type="button" className="btn btn-accent" onClick={start}>{card ? 'Начать по карточке' : 'Начать и заполнить отчёт'}</button>
       </>}
     >
+      {cards.length > 0 && (
+        <Field label="Своя карточка профессии" hint={card ? 'Отчёт, кредиты, кубик и цвет заполнятся из карточки.' : 'Выберите карточку — отчёт заполнится сам.'}>
+          <div className="card-picks">
+            {cards.map(item => (
+              <button
+                key={item.id}
+                type="button"
+                className={`card-pick ${card?.id === item.id ? 'is-on' : ''}`}
+                aria-pressed={card?.id === item.id}
+                onClick={() => pickCard(item.id)}
+              >
+                <span className="player-dot" style={{ background: item.playerColor || 'var(--border-strong)' }} aria-hidden="true" />
+                <span>
+                  <strong>{item.name}</strong>
+                  <small>{cardMeta(item)}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </Field>
+      )}
       <Field label="Версия игры" hint={version === '303' || version === '404' ? 'Эту версию нельзя будет сменить внутри партии.' : 'Между 101 и 202 можно переключаться в любой момент.'}>
         <VersionPicker value={version} onChange={setVersion} />
       </Field>
@@ -135,10 +198,56 @@ function NewGameSheet({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function GameScreen() {
+/** Сохранить текущую партию как карточку: её цифры и вводные игрока. */
+function SaveCardSheet({ onClose }: { onClose: () => void }) {
+  const { session } = useGame();
+  const confirm = useConfirm();
+  const [cards, setCards] = usePref<ProfessionCard[]>(PROFESSIONS_KEY, []);
+  const [name, setName] = useState(session.profile.profession);
+  const group = cardGroup(session.gameVersion);
+  const trimmed = name.trim() || 'Без названия';
+  const twin = cards.find(card => card.group === group && card.name.toLowerCase() === trimmed.toLowerCase());
+
+  const save = async () => {
+    if (twin && !await confirm({
+      title: 'Заменить карточку?',
+      message: `Карточка «${twin.name}» для Cashflow ${twin.version} уже есть. Её цифры заменятся текущими.`,
+      confirmText: 'Заменить',
+    })) return;
+    const card = cardFromSession(session, trimmed, twin?.id);
+    setCards(twin ? cards.map(item => item.id === twin.id ? card : item) : [...cards, card]);
+    onClose();
+  };
+
+  return (
+    <Sheet
+      title="Сохранить карточку"
+      subtitle="Один раз заполните отчёт — дальше новая партия по этой профессии начнётся с готовыми цифрами."
+      onClose={onClose}
+      footer={<>
+        <button type="button" className="btn" onClick={onClose}>Отмена</button>
+        <button type="button" className="btn btn-accent" onClick={save}>{twin ? 'Заменить' : 'Сохранить'}</button>
+      </>}
+    >
+      <Field label="Название карточки">
+        <TextInput value={name} onChange={setName} placeholder="Например, инженер" autoFocus />
+      </Field>
+      <Notice>
+        Сохранятся: зарплата, расходы и кредиты{group === '404' ? ', пол, брак, дети и долг' : ''}, цвет фишки, кубик и настройки интерфейса.
+        Активы не сохраняются.
+      </Notice>
+    </Sheet>
+  );
+}
+
+export function GameScreen({ onShowHotkeys }: { onShowHotkeys?: () => void }) {
   const { session, sessions, updateSession, switchSession, removeSession, loadAllSessions } = useGame();
   const confirm = useConfirm();
   const [newGame, setNewGame] = useState(false);
+  const [savingCard, setSavingCard] = useState(false);
+  const [showResults, setShowResults] = useState(false);
+  const [cards, setCards] = usePref<ProfessionCard[]>(PROFESSIONS_KEY, []);
+  const [vibration, setVibration] = usePref(VIBRATION_KEY, true);
   const [mineStage, setMineStage] = useState<'dark' | 'joke' | null>(null);
   const mineTimers = useRef<number[]>([]);
   const p = session.profile;
@@ -169,7 +278,7 @@ export function GameScreen() {
         tone: 'danger',
       });
       if (!ok) return;
-      updateSession(prev => ({ ...prev, gameVersion: version, gameVersionLocked: true }));
+      updateSession(prev => ({ ...prev, gameVersion: version, gameVersionLocked: true }), `Версия ${version}`);
       return;
     }
     updateSession(prev => ({ ...prev, gameVersion: version }));
@@ -197,6 +306,8 @@ export function GameScreen() {
         action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setNewGame(true)}>Новая партия</button>}
       />
 
+      <InstallReminder />
+
       <div className="game-cols">
         <div>
           <Section title="Эта партия">
@@ -216,9 +327,45 @@ export function GameScreen() {
             <Field label="Цвет фишки">
               <Swatches colors={PLAYER_COLORS} value={p.playerColor} onChange={setPlayerColor} label="Цвет фишки" />
             </Field>
+            <div className="game-actions">
+              <button type="button" className="btn btn-sm" onClick={() => setSavingCard(true)}>Сохранить как карточку</button>
+              <button type="button" className="btn btn-sm" onClick={() => setShowResults(true)}>Итоги партии</button>
+            </div>
           </Section>
 
-          <Section title="Сохранённые партии" aside={<span className="section-note">{sessions.length}</span>}>
+          <Section title="Карточки профессий" aside={<span className="section-note">{cards.length}</span>}>
+            {cards.length === 0 ? (
+              <p className="muted-line">Заполните отчёт и нажмите «Сохранить как карточку» — новая партия по этой профессии начнётся с готовыми цифрами.</p>
+            ) : (
+              <ul className="sessions">
+                {cards.map(card => (
+                  <li key={card.id}>
+                    <span className="session-open is-static">
+                      <span className="player-dot" style={{ background: card.playerColor || 'var(--border-strong)' }} aria-hidden="true" />
+                      <span>
+                        <strong>{card.name}</strong>
+                        <small>{cardMeta(card)}</small>
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-danger"
+                      aria-label={`Удалить карточку ${card.name}`}
+                      onClick={async () => {
+                        if (await confirm({ title: 'Удалить карточку?', message: `«${card.name}» пропадёт из списка. Партии, начатые по ней, останутся.`, confirmText: 'Удалить', tone: 'danger' })) {
+                          setCards(cards.filter(item => item.id !== card.id));
+                        }
+                      }}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" /></svg>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <Section title="Другие партии" aside={others.length > 0 ? <span className="section-note">{others.length}</span> : undefined}>
             {others.length === 0 ? (
               <p className="muted-line">Других партий нет. Новая партия не удаляет текущую.</p>
             ) : (
@@ -242,7 +389,7 @@ export function GameScreen() {
                           message: `${s.profile.profession || 'Партия без профессии'} от ${formatDate(s.updatedAt)} удалится безвозвратно.`,
                           confirmText: 'Удалить',
                           tone: 'danger',
-                        })) removeSession(s.id);
+                        })) void removeSession(s.id);
                       }}
                     >
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12" /></svg>
@@ -279,14 +426,29 @@ export function GameScreen() {
               <Toggle
                 checked={session.showCalculatorTab}
                 onChange={showCalculatorTab => updateSession(prev => ({ ...prev, showCalculatorTab }))}
-                label="Вкладка калькулятора"
+                label="Калькулятор"
+                hint="На телефоне — вкладка, на ПК — панель у меню"
+              />
+              <Toggle
+                checked={vibration}
+                onChange={setVibration}
+                label="Вибрация"
+                hint={canVibrate() ? 'При броске кубика, сделках и достижении цели' : 'Этот браузер не умеет вибрировать (iPhone, ПК)'}
               />
             </div>
           </Section>
         </div>
       </div>
 
+      {onShowHotkeys && (
+        <Section title="Горячие клавиши" aside={<button type="button" className="link-btn" onClick={onShowHotkeys}>H</button>}>
+          <HotkeysList />
+        </Section>
+      )}
+
       {newGame && <NewGameSheet onClose={() => setNewGame(false)} />}
+      {savingCard && <SaveCardSheet onClose={() => setSavingCard(false)} />}
+      {showResults && <ResultsSheet onClose={() => setShowResults(false)} />}
 
       {mineStage && (
         <div className={`mine-overlay mine-overlay-${mineStage}`}>

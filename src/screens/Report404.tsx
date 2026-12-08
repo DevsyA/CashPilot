@@ -1,4 +1,7 @@
+import { useState } from 'react';
+import { useConfirm } from '../useConfirm';
 import { useGame } from '../useGame';
+import { DivorceSheet } from './DivorceSheet';
 import {
   calc404BusinessIncome,
   calc404PropertyExpenses,
@@ -20,6 +23,7 @@ import { useNav } from '../nav';
 type ExpenseField = keyof Expenses404Data;
 
 const CHILD_EXPENSE = 300;
+const WEDDING_COST = 5000;
 
 const LIVING_ROWS: { key: ExpenseField; label: string; coveredBy?: 'apartment' | 'car'; coveredText?: string }[] = [
   { key: 'rentHousing', label: 'Аренда жилья', coveredBy: 'apartment', coveredText: 'не платите — есть квартира' },
@@ -46,12 +50,44 @@ function childrenNote(data: Game404Data): string {
 export function Life404() {
   const { session, updateSession, setExpense } = useStatement404();
   const data = session.game404;
-  const setGame404 = (patch: Partial<Game404Data>) => updateSession(prev => {
+  const setGame404 = (patch: Partial<Game404Data>, label?: string) => updateSession(prev => {
     const next = { ...prev.game404, ...patch };
     // У мужчины вне брака детей нет: при разводе (или смене пола на мужской) они теряются.
     if (next.gender === 'male' && !next.isMarried) next.children = 0;
     return { ...prev, game404: next };
-  });
+  }, label);
+  const confirm = useConfirm();
+  const [divorcing, setDivorcing] = useState(false);
+
+  // Мужчина платит за свадьбу и отдаёт половину наличных при разводе, женщина — нет.
+  const changeMarriage = async (isMarried: boolean) => {
+    if (data.gender !== 'male') return setGame404({ isMarried }, isMarried ? 'Свадьба' : 'Развод');
+    if (!isMarried) return setDivorcing(true);
+    const ok = await confirm({
+      title: 'Свадьба',
+      message: `Жених платит в банк ${money(WEDDING_COST)}. Нет наличных — запишите сумму в долг.`,
+      confirmText: 'Жениться',
+    });
+    if (ok) setGame404({ isMarried: true }, 'Свадьба');
+  };
+
+  // Пол задаётся раз за партию: случайное нажатие не должно стирать детей.
+  const changeGender = async (gender: Gender404) => {
+    if (gender === data.gender) return;
+    const toMale = gender === 'male';
+    const losesChildren = toMale && !data.isMarried && data.children > 0;
+    const ok = await confirm({
+      title: toMale ? 'Сменить пол на мужской?' : 'Сменить пол на женский?',
+      message: (toMale
+        ? 'У мужчины дети есть только в браке, свадьба стоит $5 000, при разводе он отдаёт половину наличных.'
+        : 'Женщина сохраняет детей при разводе, а в браке за них платит муж.')
+        + (losesChildren ? `\nДети (${data.children}) пропадут: холостой мужчина детей не имеет.` : '')
+        + '\nОбычно пол выбирают один раз в начале партии.',
+      confirmText: 'Сменить',
+      tone: losesChildren ? 'danger' : 'default',
+    });
+    if (ok) setGame404({ gender }, toMale ? 'Пол: мужчина' : 'Пол: женщина');
+  };
 
   return (
     <LifeGrid>
@@ -66,9 +102,9 @@ export function Life404() {
       />
       <FamilyTile
         married={data.isMarried}
-        onMarried={isMarried => setGame404({ isMarried })}
+        onMarried={changeMarriage}
         gender={data.gender}
-        onGender={(gender: Gender404) => setGame404({ gender })}
+        onGender={changeGender}
       />
       <DebtTile amount={data.debt} onChange={value => setGame404({ debt: clamp404Debt(value) })} />
       <LoanTile
@@ -77,6 +113,12 @@ export function Life404() {
         onAmount={value => setExpense('loanAmount', value)}
         onPayment={value => setExpense('loanPayment', value)}
       />
+      {divorcing && (
+        <DivorceSheet
+          onClose={() => setDivorcing(false)}
+          onConfirm={() => { setGame404({ isMarried: false }, 'Развод'); setDivorcing(false); }}
+        />
+      )}
     </LifeGrid>
   );
 }
