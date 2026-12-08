@@ -2,8 +2,13 @@
 cd /d "%~dp0"
 title CashPilot - prod
 
-echo === Pulling updates from GitHub ===
-git pull --ff-only
+echo === Pulling updates from GitHub (main) ===
+git checkout main
+if errorlevel 1 (
+  echo [!] Could not switch to main - local changes in the way?
+  goto fail
+)
+git pull --ff-only origin main
 if errorlevel 1 (
   echo.
   echo [!] Could not pull updates - starting the local version.
